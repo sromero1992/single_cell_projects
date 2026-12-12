@@ -68,10 +68,10 @@ NULL (default) = all cell types found in celltype_col.}
 \item{group_col}{Optional. Metadata column name for a second grouping variable
 (e.g. cancer stage, treatment, replicate).  When provided,
 the analysis is run independently for every
-(cell_type × group) combination, each written to its own
+(cell_type x group) combination, each written to its own
 subdirectory  outdir/CellType_Group/.
 NULL (default) = no secondary grouping (single loop over
-cell types only — equivalent to previous behaviour).}
+cell types only - equivalent to previous behaviour).}
 
 \item{custom_group}{Character vector of group values to restrict analysis.
 NULL (default) = all unique values in group_col.}
@@ -84,7 +84,7 @@ peak RAM inside each cell-type loop.}
 
 \item{n_workers}{Integer. Number of parallel workers for gene-block fitting.
 \describe{
-  \item{1L}{Sequential (plain \code{lapply}) — no data copies,
+  \item{1L}{Sequential (plain \code{lapply}) - no data copies,
     minimum RAM. Recommended for near-dense matrices (decontX,
     MAGIC-imputed) or when total RAM is close to the matrix size.}
   \item{>1}{Parallel via \code{future.apply::future_lapply}.
@@ -109,7 +109,7 @@ p-values, writes 6 CSVs per cell type, and optionally generates heatmaps.
 }
 \details{
 Accepts either a \strong{Seurat} object or a \strong{SingleCellExperiment}
-(Bioconductor) object — the type is detected automatically.
+(Bioconductor) object - the type is detected automatically.
 }
 \examples{
 \dontrun{

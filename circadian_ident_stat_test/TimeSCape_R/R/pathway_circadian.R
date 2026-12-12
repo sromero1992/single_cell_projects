@@ -1,18 +1,16 @@
 # ============================================================================
-# TimeSCape v0.2 — Pathway Circadian Analysis
+# TimeSCape v0.2 - Pathway Circadian Analysis
 #
 # Pipeline:
-#   1. pull_genesets()      — download GOBP / KEGG gene sets via msigdbr
-#   2. .deduplicate_genesets() — remove "POSITIVE_REGULATION_OF_X" when "X" exists
-#   3. auc_score_cells()    — AUCell scores (one score per cell per pathway)
-#   4. pathway_cosinor()    — cosinor fit on AUCell scores → pathway-level circadian
-#   5. write_pathway_results() — Excel workbook (all + confident sheets)
-#   6. .build_zt_network()  — Pearson correlation GRN at one ZT time point
-#   7. plot_grn_timeseries() — 8-panel GRN grid across ZT time points
+#   1. pull_genesets()      - download GOBP / KEGG gene sets via msigdbr
+#   2. .deduplicate_genesets() - remove "POSITIVE_REGULATION_OF_X" when "X" exists
+#   3. auc_score_cells()    - AUCell scores (one score per cell per pathway)
+#   4. pathway_cosinor()    - cosinor fit on AUCell scores -> pathway-level circadian
+#   5. write_pathway_results() - Excel workbook (all + confident sheets)
 # ============================================================================
 
 
-# ── 0. Interactive collection chooser ────────────────────────────────────────
+# -- 0. Interactive collection chooser ----------------------------------------
 
 #' Interactively choose an MSigDB collection and subcollection
 #'
@@ -53,7 +51,7 @@ choose_collection <- function(default_collection  = "C2",
   SIMPLIFY = TRUE)
 
   if (!interactive()) {
-    message("Non-interactive session — using default: ",
+    message("Non-interactive session - using default: ",
             default_collection, "/", default_subcategory)
     return(list(collection  = default_collection,
                 subcategory = default_subcategory))
@@ -80,12 +78,12 @@ choose_collection <- function(default_collection  = "C2",
 }
 
 
-# ── 1. Pull and deduplicate gene sets ─────────────────────────────────────────
+# -- 1. Pull and deduplicate gene sets -----------------------------------------
 
 #' Download gene sets from MSigDB via msigdbr, then deduplicate
 #'
 #' Removes "child" terms whose name is a prefix-extended form of a shorter
-#' "parent" term — e.g. "GOBP_POSITIVE_REGULATION_OF_T_CELL_ACTIVATION" is
+#' "parent" term - e.g. "GOBP_POSITIVE_REGULATION_OF_T_CELL_ACTIVATION" is
 #' dropped when "GOBP_T_CELL_ACTIVATION" already exists in the set.
 #'
 #' @param collection  MSigDB collection code. Common choices:
@@ -114,7 +112,7 @@ pull_genesets <- function(
   if (!requireNamespace("msigdbr", quietly = TRUE))
     stop("Install msigdbr first:  install.packages('msigdbr')")
 
-  # MSigDB renamed CP:KEGG → CP:KEGG_LEGACY in recent releases (v2023+).
+  # MSigDB renamed CP:KEGG -> CP:KEGG_LEGACY in recent releases (v2023+).
   # Try the requested subcategory first; if it fails with "Unknown subcollection",
   # automatically try the known aliases before giving up.
   kegg_aliases <- list(
@@ -136,7 +134,7 @@ pull_genesets <- function(
                        subcategory = sc),
       error = function(e) {
         if (grepl("Unknown subcollection|Unknown sub", e$message, ignore.case = TRUE)) {
-          message("  '", sc, "' not found in this msigdbr version — trying next alias...")
+          message("  '", sc, "' not found in this msigdbr version - trying next alias...")
           NULL
         } else {
           stop(e)
@@ -156,14 +154,14 @@ pull_genesets <- function(
       collection, subcategory, avail))
   }
 
-  # Build named list: pathway_name → unique gene symbols
+  # Build named list: pathway_name -> unique gene symbols
   gs_list <- split(db$gene_symbol, db$gs_name)
   gs_list <- lapply(gs_list, unique)
 
   # Size filter
   sz      <- lengths(gs_list)
   gs_list <- gs_list[sz >= min_size & sz <= max_size]
-  message(sprintf("  %d gene sets after size filter [%d–%d genes]",
+  message(sprintf("  %d gene sets after size filter [%d-%d genes]",
                   length(gs_list), min_size, max_size))
 
   # Deduplication
@@ -180,11 +178,11 @@ pull_genesets <- function(
 #'
 #' Case-insensitive removal of five modifier prefixes when the base process
 #' already exists in the list:
-#'   POSITIVE_REGULATION_OF_X  → base X
-#'   NEGATIVE_REGULATION_OF_X  → base X
-#'   REGULATION_OF_X           → base X
-#'   POSITIVE_X                → base X
-#'   NEGATIVE_X                → base X
+#'   POSITIVE_REGULATION_OF_X  -> base X
+#'   NEGATIVE_REGULATION_OF_X  -> base X
+#'   REGULATION_OF_X           -> base X
+#'   POSITIVE_X                -> base X
+#'   NEGATIVE_X                -> base X
 #'
 #' Only removes a variant if the exact base name (same prefix, same suffix,
 #' same case as stored) is present after size filtering.
@@ -218,7 +216,7 @@ pull_genesets <- function(
 
   for (i in seq_along(nms)) {
     parts <- m[[i]]
-    if (length(parts) < 4) next          # no modifier match — keep as-is
+    if (length(parts) < 4) next          # no modifier match - keep as-is
 
     prefix_up  <- parts[2]               # e.g. "GOBP"
     mod_up     <- parts[3]               # e.g. "POSITIVE_REGULATION_OF_"
@@ -311,7 +309,7 @@ inspect_genesets <- function(gs_list, outfile = NULL) {
 
   if (!is.null(outfile)) {
     write.csv(tbl, outfile, row.names = FALSE)
-    message("Written → ", outfile)
+    message("Written -> ", outfile)
   }
 
   invisible(tbl)
@@ -319,31 +317,28 @@ inspect_genesets <- function(gs_list, outfile = NULL) {
 
 
 
-# ── 2. Phase-bin enrichment ───────────────────────────────────────────────────
+# -- 2. Phase-bin enrichment ---------------------------------------------------
 
 #' Phase-bin enrichment: group circadian genes by acrophase, enrich each bin,
 #' and build phase-restricted gene sets for AUCell
 #'
 #' Genes in the same pathway but opposite acrophases cancel each other when
-#' scored together — a ZT6-peaking gene and a ZT18-peaking gene in the same
+#' scored together - a ZT6-peaking gene and a ZT18-peaking gene in the same
 #' AUCell set produce a flat average with no circadian signal.
 #' This function solves that by:
 #'   1. Binning confident circadian genes into narrow acrophase windows.
 #'   2. Running clusterProfiler::enricher() ORA per bin using the same
 #'      TERM2GENE data.frame built from msigdbr for the rest of the pipeline.
 #'      The background is the set of genes actually tested by run_timescape()
-#'      — not the whole genome.
-#'   3. Building PHASE-RESTRICTED gene sets = pathway genes ∩ bin genes.
+#'      - not the whole genome.
+#'   3. Building PHASE-RESTRICTED gene sets = pathway genes  intersect  bin genes.
 #'      Every member peaks in the same narrow window so AUCell scores
 #'      oscillate coherently.
 #'
 #' @param T1            Stats data.frame returned by \code{run_timescape()}$T1.
 #' @param conf_mask     Logical vector (length = nrow(T1)) marking confident genes.
-#' @param TERM2GENE     Two-column data.frame with columns \code{gs_name} and
-#'   \code{gene_symbol} (exactly as returned by msigdbr and used in the
-#'   production pipeline scripts).  Combine databases before passing:
-#'   \code{dplyr::bind_rows(msigdbr(...kegg...), msigdbr(...reactome...), msigdbr(...gobp...))
-#'     |> dplyr::select(gs_name, gene_symbol)}.
+#' @param genesets      Named list of gene-symbol vectors (e.g. from
+#'   \code{pull_genesets()}); each element holds one pathway's genes.
 #' @param bin_width     Phase window width in hours (default 1). Use 3 for
 #'   8-ZT designs (one ZT interval per bin); use 1 for tight co-regulation.
 #' @param n_top         Max enriched pathways kept per bin (default 5).
@@ -352,9 +347,7 @@ inspect_genesets <- function(gs_list, outfile = NULL) {
 #' @param use_padj      Logical. If TRUE filter on BH-adjusted p (p.adjust);
 #'   if FALSE (default) filter on raw p-value.  Raw is recommended for small
 #'   bins where BH over-corrects.
-#' @param min_gs_size   Minimum pathway size after intersecting with universe
-#'   (default 10).
-#' @param max_gs_size   Maximum pathway size (default 500).
+#' @param min_overlap   Minimum overlapping genes for a pathway hit (default 3).
 #' @param exclude_patterns Optional character vector of regex patterns.
 #'   Pathways whose IDs match any pattern are dropped before keeping top hits.
 #'   e.g. \code{c("SARS", "CARDIAC", "PARKINSON", "AXON_GUID")}.
@@ -380,7 +373,7 @@ phase_bin_analysis <- function(
     p_thresh        = 0.05,
     use_padj        = TRUE,    # Better to use TRUE with clusterProfiler for rigour
     exclude_patterns = c("DISEASE", "VIRAL", "INFECTION") # NOTE: "CANCER" removed from
-                                                           # default — cancer pathways are
+                                                           # default - cancer pathways are
                                                            # often relevant in tumour datasets.
                                                            # Add it back explicitly if needed.
 ) {
@@ -422,7 +415,7 @@ phase_bin_analysis <- function(
     # 3. Calculate "Rich Factor" (Overlap / Pathway Size)
     # This tells you how 'concentrated' the pathway is in this ZT bin
     path_sizes <- sapply(df$ID, function(x) length(genesets[[x]]))
-    # Guard against division by zero (pathway name not found in genesets → length 0)
+    # Guard against division by zero (pathway name not found in genesets -> length 0)
     df$RichFactor <- ifelse(path_sizes > 0, df$Count / path_sizes, NA_real_)
     
     # 4. Filter
@@ -467,21 +460,22 @@ phase_bin_analysis <- function(
 
 
 
-# ── 3. AUCell scoring ──────────────────────────────────────────────────────────
+# -- 3. AUCell scoring ----------------------------------------------------------
 
 #' Score cells for pathway activity using AUCell
 #'
 #' Builds a ranking of genes per cell from the expression matrix, then
 #' computes the Area Under the Curve (AUC) for each gene set.  Returns a
-#' matrix of AUC scores (pathways × cells).
+#' matrix of AUC scores (pathways x cells).
 #'
 #' @param obj         Seurat or SingleCellExperiment object.
 #' @param genesets    Named list of gene-symbol vectors (from \code{pull_genesets()}).
 #' @param use_norm    Logical. Use normalised slot (TRUE, default) or raw counts.
 #' @param auc_max_rank Fraction of genes to use for AUC calculation (default 0.05 = top 5\%).
 #' @param n_cores     Number of cores for AUCell (default 1).
+#' @param min_gs_size  Minimum gene-set size kept after overlapping with the matrix (default 3).
 #'
-#' @return A pathways × cells matrix of AUC scores (values 0–1).
+#' @return A pathways x cells matrix of AUC scores (values 0-1).
 #' @export
 auc_score_cells <- function(
     obj,
@@ -503,14 +497,14 @@ auc_score_cells <- function(
 
   # Convert AUC max rank from fraction to absolute gene count
   auc_rank <- max(1L, as.integer(round(auc_max_rank * ngenes)))
-  message(sprintf("  Matrix: %d genes × %d cells | AUC top-%d genes (%.1f%%)",
+  message(sprintf("  Matrix: %d genes x %d cells | AUC top-%d genes (%.1f%%)",
                   ngenes, ncol(expr_mat), auc_rank, auc_max_rank * 100))
 
   # Only keep gene sets whose genes overlap with the expression matrix
   gs_filt  <- lapply(genesets, intersect, rownames(expr_mat))
   sz       <- lengths(gs_filt)
   gs_filt  <- gs_filt[sz >= min_gs_size]
-  message(sprintf("  %d / %d gene sets have ≥%d genes in the expression matrix",
+  message(sprintf("  %d / %d gene sets have >=%d genes in the expression matrix",
                   length(gs_filt), length(genesets), min_gs_size))
   if (length(gs_filt) == 0)
     stop("No gene sets overlap the expression matrix. Check species / gene symbols.")
@@ -552,15 +546,15 @@ auc_score_cells <- function(
     )
     auc_rows[[i]] <- AUCell::getAUC(auc_chunk)
   }
-  cat(sprintf("\r  [%s] 100%%  (%d / %d pathways) — done.\n",
+  cat(sprintf("\r  [%s] 100%%  (%d / %d pathways) - done.\n",
               strrep("=", 20), n_sets, n_sets))
 
-  # Return as plain numeric matrix: pathways × cells
+  # Return as plain numeric matrix: pathways x cells
   do.call(rbind, auc_rows)
 }
 
 
-# ── 3. Pathway-level cosinor ──────────────────────────────────────────────────
+# -- 3. Pathway-level cosinor --------------------------------------------------
 
 #' Run cosinor on AUCell pathway scores for one cell type
 #'
@@ -568,7 +562,7 @@ auc_score_cells <- function(
 #' cosinor model used by \code{estimate_phaseR}.  Returns a results table
 #' comparable to \code{run_timescape}'s T1, plus per-ZT mean scores for heatmap.
 #'
-#' @param auc_mat      Pathways × cells matrix from \code{auc_score_cells()}.
+#' @param auc_mat      Pathways x cells matrix from \code{auc_score_cells()}.
 #' @param meta         data.frame of cell-level metadata (.get_meta(obj)).
 #' @param celltype_col Metadata column name for cell type.
 #' @param zt_col       Metadata column name for ZT strings.
@@ -579,8 +573,8 @@ auc_score_cells <- function(
 #'
 #' @return A list with:
 #'   \describe{
-#'     \item{stats}{data.frame — one row per pathway; same columns as run_timescape T1.}
-#'     \item{zt_means}{data.frame — per-ZT mean AUC; pathways × ZT.}
+#'     \item{stats}{data.frame - one row per pathway; same columns as run_timescape T1.}
+#'     \item{zt_means}{data.frame - per-ZT mean AUC; pathways x ZT.}
 #'   }
 #' @export
 pathway_cosinor <- function(
@@ -604,7 +598,7 @@ pathway_cosinor <- function(
 
   n_cells <- sum(ct_mask)
   if (n_cells < 10L)
-    stop(sprintf("Only %d cells for '%s' — too few for pathway cosinor.", n_cells, target_ct))
+    stop(sprintf("Only %d cells for '%s' - too few for pathway cosinor.", n_cells, target_ct))
 
   # Subset AUC matrix to this cell type
   auc_ct   <- auc_mat[, ct_mask, drop = FALSE]
@@ -613,12 +607,12 @@ pathway_cosinor <- function(
   nzts       <- length(zt_present)
 
   if (nzts < 4L)
-    stop(sprintf("Only %d ZT time points for '%s' — need ≥4.", nzts, target_ct))
+    stop(sprintf("Only %d ZT time points for '%s' - need >=4.", nzts, target_ct))
 
   zt_labels  <- tmeta$zt_str[match(zt_present, tmeta$ZT_times)]
   npaths     <- nrow(auc_ct)
   path_names <- rownames(auc_ct)
-  message(sprintf("Pathway cosinor: %d pathways × %d cells (%d ZT points) for '%s'",
+  message(sprintf("Pathway cosinor: %d pathways x %d cells (%d ZT points) for '%s'",
                   npaths, n_cells, nzts, target_ct))
 
   period <- if (period12) 12 else 24
@@ -691,7 +685,7 @@ pathway_cosinor <- function(
 }
 
 
-# ── 4. Write pathway results to Excel ─────────────────────────────────────────
+# -- 4. Write pathway results to Excel -----------------------------------------
 
 #' Write pathway cosinor results to a formatted Excel workbook
 #'
@@ -699,7 +693,7 @@ pathway_cosinor <- function(
 #' "Confident_Pathways" (p<0.05 for both F-test and Pearson correlation).
 #' Columns are auto-width; confident rows are highlighted in the All sheet.
 #'
-#' @param results   List returned by \code{pathway_cosinor()} — must have \code{$stats}.
+#' @param results   List returned by \code{pathway_cosinor()} - must have \code{$stats}.
 #' @param outpath   Full path for the output .xlsx file.
 #' @param celltype  Cell type label used in the sheet title (default "").
 #'
@@ -717,7 +711,7 @@ write_pathway_results <- function(results, outpath, celltype = "") {
 
   wb <- openxlsx::createWorkbook()
 
-  # ── Sheet 1: All pathways ──────────────────────────────────────────────────
+  # -- Sheet 1: All pathways --------------------------------------------------
   openxlsx::addWorksheet(wb, "All_Pathways")
   openxlsx::writeData(wb, "All_Pathways", stats_df, rowNames = FALSE)
   openxlsx::setColWidths(wb, "All_Pathways", cols = seq_len(ncol(stats_df)),
@@ -741,7 +735,7 @@ write_pathway_results <- function(results, outpath, celltype = "") {
                      rows = 1L, cols = seq_len(ncol(stats_df)),
                      gridExpand = TRUE, stack = TRUE)
 
-  # ── Sheet 2: Confident pathways ──────────────────────────────────────────────
+  # -- Sheet 2: Confident pathways ----------------------------------------------
   openxlsx::addWorksheet(wb, "Confident_Pathways")
   openxlsx::writeData(wb, "Confident_Pathways", conf_df, rowNames = FALSE)
   openxlsx::setColWidths(wb, "Confident_Pathways", cols = seq_len(ncol(conf_df)),
@@ -751,475 +745,12 @@ write_pathway_results <- function(results, outpath, celltype = "") {
                      gridExpand = TRUE, stack = TRUE)
 
   openxlsx::saveWorkbook(wb, outpath, overwrite = TRUE)
-  message("Pathway results saved → ", outpath)
+  message("Pathway results saved -> ", outpath)
   invisible(outpath)
 }
 
 
-# ── 5. Gene regulatory network at a single ZT ─────────────────────────────────
-
-#' Build a correlation-based GRN for a given set of genes at one ZT time point
-#'
-#' Computes pairwise Pearson correlations among cells at the specified ZT
-#' using a supplied gene × cells dense sub-matrix.  Edges are retained
-#' when |r| ≥ cor_thresh and the correlation p-value < p_thresh.
-#'
-#' @param expr_mat   genes × cells dense (or sparse) matrix for the full cell type.
-#' @param gene_set   Character vector of gene names to include.
-#' @param zt_num_vec Numeric ZT time vector aligned to expr_mat columns.
-#' @param zt_target  Numeric ZT time to subset (e.g. 6 for ZT06).
-#' @param cor_thresh Minimum |Pearson r| for an edge (default 0.2).
-#' @param p_thresh   Maximum Pearson p-value for an edge (default 0.05).
-#'
-#' @return An \code{igraph} graph object (undirected, weighted by r).
-#' @keywords internal
-.build_zt_network <- function(
-    expr_mat,
-    gene_set,
-    zt_num_vec,
-    zt_target,
-    cor_thresh = 0.2,
-    p_thresh   = 0.05
-) {
-  if (!requireNamespace("igraph", quietly = TRUE))
-    stop("Install igraph:  install.packages('igraph')")
-
-  # Subset cells at this ZT
-  cell_idx  <- which(zt_num_vec == zt_target)
-  if (length(cell_idx) < 3L) {
-    message(sprintf("  ZT%02d: only %d cells — skipping network", zt_target, length(cell_idx)))
-    return(igraph::make_empty_graph(n = length(gene_set), directed = FALSE))
-  }
-
-  # Subset genes present in the matrix
-  g_present <- intersect(gene_set, rownames(expr_mat))
-  if (length(g_present) < 2L)
-    return(igraph::make_empty_graph(n = 0L, directed = FALSE))
-
-  sub_mat <- as.matrix(expr_mat[g_present, cell_idx, drop = FALSE])  # dense, small
-
-  # Compute pairwise Pearson correlations
-  ng  <- nrow(sub_mat)
-  nc  <- ncol(sub_mat)
-  df  <- nc - 2L
-
-  # Correlation matrix
-  rmat <- tryCatch(stats::cor(t(sub_mat), method = "pearson"), error = function(e) NULL)
-  if (is.null(rmat)) return(igraph::make_empty_graph(n = ng, directed = FALSE))
-
-  # t-statistic → p-value for each pair
-  # t = r * sqrt((n-2) / (1-r^2)), df = n-2
-  tmat <- rmat * sqrt(df / pmax(1 - rmat^2, 1e-10))
-  pmat <- 2 * stats::pt(-abs(tmat), df = df)
-  diag(rmat) <- 0; diag(pmat) <- 1
-
-  # Edge list: keep upper triangle with |r| >= thresh AND p < thresh
-  keep_mat <- (abs(rmat) >= cor_thresh) & (pmat < p_thresh)
-  keep_mat[lower.tri(keep_mat, diag = TRUE)] <- FALSE
-
-  edges <- which(keep_mat, arr.ind = TRUE)
-  if (nrow(edges) == 0L) {
-    g <- igraph::make_empty_graph(n = ng, directed = FALSE)
-    igraph::V(g)$name <- g_present
-    return(g)
-  }
-
-  edge_df <- data.frame(
-    from   = g_present[edges[, 1]],
-    to     = g_present[edges[, 2]],
-    weight = rmat[edges],
-    stringsAsFactors = FALSE
-  )
-
-  g <- igraph::graph_from_data_frame(edge_df, directed = FALSE,
-                                      vertices = data.frame(name = g_present))
-  g
-}
-
-
-# ── 6. Hub-gene selection for GRN ────────────────────────────────────────────
-
-#' Select hub genes from a circadian gene pool using global co-expression degree
-#'
-#' Computes a gene × gene Pearson correlation matrix from standardised expression
-#' of ALL cells in the target cell type (pooled across all ZT time points).  The
-#' topology is stable because the gene pool consists of confirmed circadian
-#' oscillators — their pooled correlation is dominated by phase relationships and
-#' shared regulatory programmes.  Per-ZT dynamics are visualised separately by
-#' \code{plot_grn_timeseries()} using the selected hub genes as input.
-#'
-#' @param obj          Seurat (or SCE) object.
-#' @param gene_pool    Character vector: confident circadian genes + any clock
-#'                     genes to include even if not called circadian.
-#' @param target_ct    Cell type string matching \code{celltype_col}.
-#' @param celltype_col Metadata column name for cell type.
-#' @param use_norm     Use normalised expression slot (default TRUE).
-#' @param cor_thresh   Minimum |r| for an edge to count toward degree
-#'                     (default 0.30).
-#' @param p_thresh     Maximum p-value for an edge to count (default 0.05).
-#' @param hub_pct      Top fraction of genes by degree to call "hubs"
-#'                     (default 0.10 = top 10 \%).
-#' @param min_hub      Minimum number of hubs to return; threshold is relaxed
-#'                     automatically if too few pass \code{hub_pct}
-#'                     (default 5L).
-#'
-#' @return A named list:
-#'   \describe{
-#'     \item{$genes}{Character vector of genes actually used (present in data).}
-#'     \item{$cor_mat}{Symmetric gene × gene Pearson correlation matrix.}
-#'     \item{$adj_mat}{Logical adjacency matrix (TRUE = significant edge).}
-#'     \item{$degree}{Named integer vector: edge count per gene.}
-#'     \item{$hub_genes}{Character vector of hub gene names.}
-#'     \item{$n_cells}{Number of cells used for the correlation.}
-#'   }
-#' @export
-select_hub_genes <- function(
-    obj,
-    gene_pool,
-    target_ct,
-    celltype_col,
-    use_norm     = TRUE,
-    cor_thresh   = 0.30,
-    p_thresh     = 0.05,
-    hub_pct      = 0.10,
-    min_hub      = 5L
-) {
-  # ── 1. Extract expression for this cell type ─────────────────────────────────
-  meta     <- obj@meta.data
-  ct_mask  <- as.character(meta[[celltype_col]]) == target_ct
-  if (sum(ct_mask) < 10L)
-    stop(sprintf("select_hub_genes: only %d cells for '%s'", sum(ct_mask), target_ct))
-
-  expr_full <- .get_matrix(obj, use_normalized = use_norm)
-  g_avail   <- intersect(gene_pool, rownames(expr_full))
-  if (length(g_avail) < 5L)
-    stop(sprintf("select_hub_genes: only %d genes available in pool", length(g_avail)))
-
-  # Dense sub-matrix: genes × cells (for this cell type only, all ZT pooled)
-  expr_ct <- as.matrix(expr_full[g_avail, ct_mask, drop = FALSE])
-  rm(expr_full); gc(verbose = FALSE)
-
-  # ── 2. Standardise each gene (z-score across cells) ──────────────────────────
-  # t(scale(t(X))): scale() operates on columns, so we transpose, scale, transpose
-  expr_z <- t(scale(t(expr_ct)))
-  expr_z[!is.finite(expr_z)] <- 0   # constant genes → zero variance → 0
-
-  # Drop genes with zero variance after scaling (identical expression in all cells)
-  nonconst <- apply(expr_z, 1, function(x) any(x != 0))
-  expr_z   <- expr_z[nonconst, , drop = FALSE]
-  g_avail  <- rownames(expr_z)
-
-  n_cells  <- ncol(expr_z)
-  n_genes  <- nrow(expr_z)
-
-  message(sprintf("select_hub_genes: %d genes × %d cells for '%s'",
-                  n_genes, n_cells, target_ct))
-
-  # ── 3. N×N Pearson correlation matrix ────────────────────────────────────────
-  cor_mat        <- cor(t(expr_z), method = "pearson")
-  diag(cor_mat)  <- 0    # self-correlation not an edge
-
-  # ── 4. Significance: t-test approximation for Pearson r ──────────────────────
-  # t = r * sqrt((n-2) / (1-r^2));  df = n-2
-  t_stat <- cor_mat * sqrt((n_cells - 2L) / pmax(1 - cor_mat^2, 1e-10))
-  p_mat  <- 2 * pt(-abs(t_stat), df = n_cells - 2L)
-
-  # ── 5. Adjacency matrix ───────────────────────────────────────────────────────
-  adj_mat        <- (abs(cor_mat) > cor_thresh) & (p_mat < p_thresh)
-  diag(adj_mat)  <- FALSE
-
-  # ── 6. Degree per gene (number of significant edges) ─────────────────────────
-  degree <- rowSums(adj_mat)
-
-  # ── 7. Hub threshold: top hub_pct; relax if fewer than min_hub ───────────────
-  deg_thresh <- quantile(degree, 1 - hub_pct)
-  hub_genes  <- names(degree)[degree >= deg_thresh]
-
-  if (length(hub_genes) < min_hub) {
-    sorted_d   <- sort(degree, decreasing = TRUE)
-    deg_thresh <- sorted_d[min(min_hub, length(sorted_d))]
-    hub_genes  <- names(degree)[degree >= deg_thresh]
-  }
-
-  message(sprintf("  hub_pct=%.0f%%  threshold_degree=%d  hubs=%d / %d genes",
-                  hub_pct * 100, deg_thresh, length(hub_genes), n_genes))
-
-  list(
-    genes     = g_avail,
-    cor_mat   = cor_mat,
-    adj_mat   = adj_mat,
-    degree    = degree,
-    hub_genes = hub_genes,
-    n_cells   = n_cells
-  )
-}
-
-# ── 7. GRN time-series plot ──────────────────────────────────────────────────
-
-#' Plot GRN across ZT time points as a multi-panel figure
-#'
-#' Builds one network per ZT time point using \code{.build_zt_network()}, then
-#' arranges them in a grid.  A fixed spring layout is computed from the pooled
-#' (all-ZT) network so node positions are consistent across panels.
-#'
-#' @param obj          Seurat or SingleCellExperiment object.
-#' @param circ_genes   Character vector of confident circadian genes (from T1).
-#' @param pathway_genes Character vector of pathway member genes to overlay.
-#' @param meta         data.frame of metadata (.get_meta(obj)).
-#' @param celltype_col Metadata column for cell type.
-#' @param zt_col       Metadata column for ZT strings.
-#' @param tmeta        data.frame from build_tmeta().
-#' @param target_ct    Cell type to analyse.
-#' @param cor_thresh   Edge |r| threshold (default 0.2).
-#' @param p_thresh     Edge p-value threshold (default 0.05).
-#' @param use_norm     Use normalised slot (default TRUE).
-#' @param outfile      Path for output PNG (default NULL = not saved, only returned).
-#' @param ncol         Number of columns in the grid (default: auto).
-#' @param node_size    Node size in ggraph (default 4).
-#'
-#' @return A ggplot2 object (the arranged grid).
-#' @export
-plot_grn_timeseries <- function(
-    obj,
-    circ_genes,
-    pathway_genes,
-    meta,
-    celltype_col,
-    zt_col,
-    tmeta,
-    target_ct,
-    cor_thresh      = 0.2,
-    p_thresh        = 0.05,
-    use_norm        = TRUE,
-    outfile         = NULL,
-    ncol            = NULL,
-    node_size       = 4,
-    label_size      = 4,       # gene label font size (ggplot pts)
-    edge_width_max  = 2.5,     # maximum edge line width (scaled by |r|)
-    zt_title_size   = 18,      # ZT panel title font size
-    zt_title_hjust  = 0.5      # 0 = left | 0.5 = centred | 1 = right
-) {
-  for (pkg in c("igraph", "ggraph", "ggplot2")) {
-    if (!requireNamespace(pkg, quietly = TRUE))
-      stop("Install ", pkg, ":  install.packages('", pkg, "')")
-  }
-
-  message("Building GRN time series for '", target_ct, "' ...")
-
-  # All genes to include in the GRN (union of circadian + pathway genes)
-  all_genes <- unique(c(circ_genes, pathway_genes))
-
-  # Expression matrix for this cell type only (sparse → stays sparse until block)
-  ct_mask  <- as.character(meta[[celltype_col]]) == target_ct
-  zt_strs  <- as.character(meta[[zt_col]])[ct_mask]
-  zt_num   <- tmeta$ZT_times[match(zt_strs, tmeta$zt_str)]
-
-  expr_full <- .get_matrix(obj, use_normalized = use_norm)
-  g_present <- intersect(all_genes, rownames(expr_full))
-  if (length(g_present) < 2L)
-    stop("Fewer than 2 target genes found in expression matrix.")
-
-  # Dense sub-matrix for this cell type and gene set only (small — manageable)
-  expr_ct   <- as.matrix(expr_full[g_present, ct_mask, drop = FALSE])
-  rm(expr_full); gc(verbose = FALSE)
-
-  # ZT time points
-  zt_points <- sort(unique(zt_num[!is.na(zt_num)]))
-  nzts      <- length(zt_points)
-  zt_labels <- tmeta$zt_str[match(zt_points, tmeta$ZT_times)]
-
-  message(sprintf("  %d genes × %d ZT time points", length(g_present), nzts))
-
-  # ── Build per-ZT networks ───────────────────────────────────────────────────
-  nets <- lapply(zt_points, function(zt) {
-    .build_zt_network(expr_ct, g_present, zt_num, zt, cor_thresh, p_thresh)
-  })
-  names(nets) <- zt_labels
-
-  # ── Fixed layout from pooled network (all ZT combined) ─────────────────────
-  # Merge all edges to get a stable layout
-  all_edges <- do.call(rbind, lapply(seq_along(nets), function(i) {
-    g  <- nets[[i]]
-    el <- igraph::as_data_frame(g, what = "edges")
-    if (nrow(el) == 0L) return(NULL)
-    el
-  }))
-
-  if (is.null(all_edges) || nrow(all_edges) == 0L) {
-    # No edges anywhere — make empty grid
-    message("  No edges found in any ZT network with current thresholds.")
-    empty_p <- ggplot2::ggplot() +
-      ggplot2::annotate("text", x = 0.5, y = 0.5,
-                        label = sprintf("No edges (|r|≥%.2f, p<%.2f)", cor_thresh, p_thresh),
-                        size = 5) +
-      ggplot2::theme_void()
-    return(empty_p)
-  }
-
-  pooled_g <- igraph::graph_from_data_frame(all_edges, directed = FALSE,
-                                             vertices = data.frame(name = g_present))
-  set.seed(42)
-  # layout_with_fr requires positive weights; use abs(r) so anti-correlations
-  # still contribute to node spacing by magnitude without causing an error.
-  layout_coords <- igraph::layout_with_fr(
-    pooled_g,
-    weights = abs(igraph::E(pooled_g)$weight)
-  )
-  rownames(layout_coords) <- igraph::V(pooled_g)$name
-
-  # ── Classify nodes ─────────────────────────────────────────────────────────
-  node_class <- setNames(
-    ifelse(g_present %in% circ_genes & g_present %in% pathway_genes, "both",
-    ifelse(g_present %in% circ_genes,  "circadian",
-    ifelse(g_present %in% pathway_genes, "pathway", "other"))),
-    g_present
-  )
-  class_colors <- c(
-    circadian = "#E05C2F",   # orange-red
-    pathway   = "#2F6DB5",   # blue
-    both      = "#8B1A8B",   # purple
-    other     = "#AAAAAA"    # grey
-  )
-
-  # ── One ggraph panel per ZT ─────────────────────────────────────────────────
-  panels <- lapply(seq_along(nets), function(i) {
-    g   <- nets[[i]]
-    zt_lbl <- zt_labels[i]
-
-    # Align node order to fixed layout
-    vnames <- igraph::V(g)$name
-    lmat   <- layout_coords[vnames, , drop = FALSE]
-
-    # Positive / negative correlation → edge color
-    el <- igraph::as_data_frame(g, what = "edges")
-
-    p <- ggraph::ggraph(g, layout = lmat) +
-      {if (nrow(el) > 0)
-        ggraph::geom_edge_link(
-          ggplot2::aes(color = weight,
-                       alpha = abs(weight),
-                       width = abs(weight)),
-          show.legend = FALSE
-        )
-      else
-        ggplot2::geom_blank()
-      } +
-      ggraph::scale_edge_color_gradient2(low = "#2166AC", mid = "#DDDDDD",
-                                          high = "#B2182B", midpoint = 0,
-                                          guide = "none") +
-      ggraph::scale_edge_width(range = c(0.4, edge_width_max), guide = "none") +
-      ggraph::scale_edge_alpha(range = c(0.35, 0.95),          guide = "none") +
-      ggraph::geom_node_point(
-        ggplot2::aes(color = node_class[vnames]), size = node_size
-      ) +
-      ggraph::geom_node_text(
-        ggplot2::aes(label = vnames), size = label_size, repel = TRUE,
-        max.overlaps = 30, fontface = "bold"
-      ) +
-      ggplot2::scale_color_manual(values = class_colors, name = "Gene type") +
-      ggplot2::labs(title = zt_lbl,
-                    subtitle = sprintf("%d edges", igraph::ecount(g))) +
-      ggraph::theme_graph(base_family = "") +
-      ggplot2::theme(
-        legend.position = "none",
-        plot.title      = ggplot2::element_text(size  = zt_title_size,
-                                                face  = "bold",
-                                                hjust = zt_title_hjust),
-        plot.subtitle   = ggplot2::element_text(size = 11, color = "grey50",
-                                                hjust = zt_title_hjust)
-      )
-
-    p
-  })
-
-  # ── Shared legend: nodes (left) + edge colour (right) ───────────────────────
-  if (!requireNamespace("cowplot", quietly = TRUE))
-    stop("Install cowplot:  install.packages('cowplot')")
-
-  # Node legend
-  node_leg_data <- data.frame(
-    x = 1:4, y = 1,
-    Gene_type = factor(c("circadian","pathway","both","other"),
-                       levels = c("circadian","pathway","both","other"))
-  )
-  node_leg_p <- ggplot2::ggplot(node_leg_data,
-                                 ggplot2::aes(x, y, color = Gene_type)) +
-    ggplot2::geom_point(size = 5) +
-    ggplot2::scale_color_manual(
-      values = class_colors,
-      labels = c("Circadian gene", "Pathway gene", "Both", "Other"),
-      name   = "Nodes"
-    ) +
-    ggplot2::theme_void() +
-    ggplot2::theme(
-      legend.position  = "right",
-      legend.title     = ggplot2::element_text(size = 12, face = "bold"),
-      legend.text      = ggplot2::element_text(size = 12),
-      legend.direction = "horizontal"
-    )
-  node_legend <- cowplot::get_legend(node_leg_p)
-
-  # Edge colour legend — built from two coloured segments
-  edge_leg_data <- data.frame(
-    x    = c(0, 0),  xend = c(1, 1),
-    y    = c(2, 1),  yend = c(2, 1),
-    corr = factor(c("Positive (r > 0)", "Negative (r < 0)"),
-                  levels = c("Positive (r > 0)", "Negative (r < 0)"))
-  )
-  edge_leg_p <- ggplot2::ggplot(edge_leg_data,
-    ggplot2::aes(x=x, y=y, xend=xend, yend=yend, color=corr, linewidth=corr)) +
-    ggplot2::geom_segment(lineend = "round") +
-    ggplot2::scale_color_manual(
-      values = c("Positive (r > 0)" = "#B2182B",
-                 "Negative (r < 0)" = "#2166AC"),
-      name   = "Edges"
-    ) +
-    ggplot2::scale_linewidth_manual(
-      values = c("Positive (r > 0)" = 2.5,
-                 "Negative (r < 0)" = 2.5),
-      guide  = "none"
-    ) +
-    ggplot2::theme_void() +
-    ggplot2::theme(
-      legend.position  = "right",
-      legend.title     = ggplot2::element_text(size = 12, face = "bold"),
-      legend.text      = ggplot2::element_text(size = 12),
-      legend.direction = "horizontal"
-    )
-  edge_legend <- cowplot::get_legend(edge_leg_p)
-
-  # Combine both legends into one horizontal strip
-  combined_legend <- cowplot::plot_grid(
-    node_legend, edge_legend,
-    ncol = 2, rel_widths = c(1, 0.6)
-  )
-
-  # ── Arrange into grid ───────────────────────────────────────────────────────
-  nc   <- if (!is.null(ncol)) ncol else min(4L, nzts)
-  grid <- cowplot::plot_grid(plotlist = panels, ncol = nc)
-  final_plot <- cowplot::plot_grid(
-    grid, combined_legend,
-    ncol = 1, rel_heights = c(1, 0.1)
-  )
-
-  # ── Optional save ───────────────────────────────────────────────────────────
-  if (!is.null(outfile)) {
-    ggplot2::ggsave(
-      filename = outfile,
-      plot     = final_plot,
-      width    = nc * 6,
-      height   = ceiling(nzts / nc) * 6 + 1.2,
-      dpi      = 180,
-      bg       = "white"
-    )
-    message("GRN time-series saved → ", outfile)
-  }
-
-  invisible(final_plot)
-}
-
-
-# ── 7. Pathway circadian plot (violin / dots + cosine fit) ────────────────────
+# -- 7. Pathway circadian plot (violin / dots + cosine fit) --------------------
 
 #' Plot a single pathway's AUC scores across ZT time points with cosine fit
 #'
@@ -1227,7 +758,7 @@ plot_grn_timeseries <- function(
 #' Shows per-cell AUC values (jittered dots or violin) per ZT time point,
 #' per-ZT mean as orange points, and the fitted cosine curve in blue.
 #'
-#' @param auc_mat       Pathways × cells matrix from \code{auc_score_cells()}.
+#' @param auc_mat       Pathways x cells matrix from \code{auc_score_cells()}.
 #' @param path_results  List returned by \code{pathway_cosinor()} with \code{$stats} and \code{$zt_means}.
 #' @param meta          data.frame of cell-level metadata (\code{.get_meta(obj)}).
 #' @param celltype_col  Metadata column for cell type.
@@ -1254,7 +785,7 @@ plot_pathway_single <- function(
     use_violin  = FALSE,
     custom_zt   = NULL
 ) {
-  # ── Find pathway in results ─────────────────────────────────────────────────
+  # -- Find pathway in results -------------------------------------------------
   stats_df <- path_results$stats
   pi_row   <- which(stats_df$Pathway == target_pathway)
   if (length(pi_row) == 0)
@@ -1269,7 +800,7 @@ plot_pathway_single <- function(
   pcorr   <- stats_df$pvalue_corr[pi_row]
   period_val <- if (period12) 12 else 24
 
-  # ── Subset cells ────────────────────────────────────────────────────────────
+  # -- Subset cells ------------------------------------------------------------
   ct_mask  <- as.character(meta[[celltype_col]]) == target_ct
   zt_strs  <- as.character(meta[[zt_col]])[ct_mask]
   if (!is.null(custom_zt)) {
@@ -1281,7 +812,7 @@ plot_pathway_single <- function(
   zt_present <- sort(unique(zt_num[!is.na(zt_num)]))
   n_cells  <- sum(ct_mask)
 
-  # ── AUC scores for this pathway ─────────────────────────────────────────────
+  # -- AUC scores for this pathway ---------------------------------------------
   pi_mat   <- which(rownames(auc_mat) == target_pathway)
   if (length(pi_mat) == 0)
     stop(sprintf("Pathway '%s' not found in auc_mat rownames.", target_pathway))
@@ -1290,7 +821,7 @@ plot_pathway_single <- function(
   sc_data  <- data.frame(ZT = zt_num, AUC = auc_vals)
   sc_data  <- sc_data[!is.na(sc_data$ZT), ]
 
-  # ── Per-ZT means from path_results$zt_means ─────────────────────────────────
+  # -- Per-ZT means from path_results$zt_means ---------------------------------
   zt_df    <- path_results$zt_means
   pm_row   <- which(zt_df$Pathway == target_pathway)
   zt_cols  <- setdiff(colnames(zt_df), "Pathway")
@@ -1301,7 +832,7 @@ plot_pathway_single <- function(
     Rzts <- tapply(sc_data$AUC, sc_data$ZT, mean, na.rm = TRUE)[as.character(zt_numeric_m)]
   }
 
-  # ── Cosine curve ─────────────────────────────────────────────────────────────
+  # -- Cosine curve -------------------------------------------------------------
   t0   <- min(zt_present); tf <- max(zt_present)
   tval <- seq(t0, tf, length.out = 300)
   fval <- amp_g * cos(2*pi*(tval - acro_g) / period_val) + mesor_g
@@ -1309,11 +840,11 @@ plot_pathway_single <- function(
   cos_df  <- data.frame(ZT = tval, AUC = fval)
   mean_df <- data.frame(ZT = zt_numeric_m, AUC = Rzts)
 
-  # ── Colours (matches gene plot style) ───────────────────────────────────────
+  # -- Colours (matches gene plot style) ---------------------------------------
   col_cos  <- "#2278B5"; col_mean <- "#D65A0C"
   col_dots <- "#4D7FD1"; col_acro <- "#7A0000"; col_viol <- "#99CCEE"
 
-  # ── Theme ────────────────────────────────────────────────────────────────────
+  # -- Theme --------------------------------------------------------------------
   wt <- ggplot2::theme_bw() +
     ggplot2::theme(
       panel.background  = ggplot2::element_rect(fill="white", colour=NA),
@@ -1404,7 +935,7 @@ plot_pathway_single <- function(
 
 #' Batch-save pathway circadian plots for top N confident pathways
 #'
-#' @param auc_mat      Pathways × cells matrix from \code{auc_score_cells()}.
+#' @param auc_mat      Pathways x cells matrix from \code{auc_score_cells()}.
 #' @param path_results List from \code{pathway_cosinor()}.
 #' @param meta         data.frame of cell-level metadata.
 #' @param celltype_col Metadata column for cell type.
@@ -1450,7 +981,7 @@ save_batch_pathway_plots <- function(
 
   for (i in seq_along(top_paths)) {
     pw  <- top_paths[i]
-    # Trim to 60 chars for filename only — plot title keeps the full name
+    # Trim to 60 chars for filename only - plot title keeps the full name
     pw_safe <- substr(gsub("[^[:alnum:]_]", "_", pw), 1, 60)
     out_png <- file.path(outdir, sprintf("%s_%02d_%s.png", ct_safe, i, pw_safe))
 
@@ -1467,6 +998,6 @@ save_batch_pathway_plots <- function(
     }
   }
 
-  message(sprintf("Saved %d pathway plots → %s", sum(nzchar(saved)), outdir))
+  message(sprintf("Saved %d pathway plots -> %s", sum(nzchar(saved)), outdir))
   invisible(saved[nzchar(saved)])
 }

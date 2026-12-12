@@ -1,5 +1,5 @@
 # ============================================================================
-# TimeSCape v0.2 — Gene Plot Functions (ggplot2, Seurat-native)
+# TimeSCape v0.2 - Gene Plot Functions (ggplot2, Seurat-native)
 # ============================================================================
 
 #' Plot Single Gene with Circadian Fit
@@ -14,7 +14,7 @@
 #' @param period12     Logical. 12-hr (TRUE) or 24-hr (FALSE, default).
 #' @param cust_gene    Gene name string.
 #' @param print_scdata Logical. Overlay individual cell expression (default FALSE).
-#' @param sce          Seurat object — required when print_scdata = TRUE.
+#' @param sce          Seurat object - required when print_scdata = TRUE.
 #' @param celltype_col Seurat metadata column for cell type.
 #' @param zt_col       Seurat metadata column for ZT string (e.g. "ZT_str").
 #' @param use_violin   Logical. Violin (TRUE) or dots scatter (FALSE, default).
@@ -37,7 +37,7 @@ plot_gene_single <- function(
   per_label  <- if (period12) "_period_12_" else "_period_24_"
   period_val <- if (period12) 12 else 24
 
-  # ── Locate CSV files ───────────────────────────────────────────────────────
+  # -- Locate CSV files -------------------------------------------------------
   ct_safe   <- gsub("^_|_$", "", gsub("_+", "_", gsub("[^[:alnum:]_]", "_", trimws(cust_cells))))
   ct_outdir <- file.path(outdir)   # outdir already points to the cell-type dir
   fbase     <- paste0(ct_safe, per_label)
@@ -47,14 +47,14 @@ plot_gene_single <- function(
 
   if (!file.exists(f_stats))
     stop("Stats CSV not found:\n  ", f_stats,
-         "\nRun the analysis first (Step ④).")
+         "\nRun the analysis first (Step 4).")
   if (!file.exists(f_zts))
     stop("ZT-means CSV not found:\n  ", f_zts)
 
   T1 <- read.csv(f_stats, stringsAsFactors = FALSE)
   T2 <- read.csv(f_zts,   stringsAsFactors = FALSE)
 
-  # ── Find gene ─────────────────────────────────────────────────────────────
+  # -- Find gene -------------------------------------------------------------
   gi <- which(T1$Genes == cust_gene)
   if (length(gi) == 0)
     stop(sprintf("Gene '%s' not found in results for '%s'.", cust_gene, ct_safe))
@@ -67,7 +67,7 @@ plot_gene_single <- function(
   pval    <- T1$pvalue[gi]
   pcorr   <- T1$pvalue_corr[gi]
 
-  # ── Identify ZT columns in T2 ──────────────────────────────────────────────
+  # -- Identify ZT columns in T2 ----------------------------------------------
   # T2 columns: Genes, ZT00, ZT03, ...  (zt_str labels)
   zt_cols     <- setdiff(colnames(T2), "Genes")
   # Match column names back to numeric ZT_times via tmeta
@@ -83,7 +83,7 @@ plot_gene_single <- function(
   tval <- seq(t0, tf, length.out = 300)
   fval <- amp_g * cos(2*pi*(tval - acro_g) / period_val) + mesor_g
 
-  # ── Always count total cells for N in title ───────────────────────────────
+  # -- Always count total cells for N in title -------------------------------
   # cust_cells may be the sanitised combo key (e.g. "CD8__T_cells") while the
   # metadata still holds the original label ("CD8+ T cells").  Sanitise the
   # metadata labels so the comparison always works regardless of which form the
@@ -97,9 +97,9 @@ plot_gene_single <- function(
       n_cells_type <- sum(meta_ct_safe == ct_safe, na.rm = TRUE)      # sanitised match
   }
 
-  # ── Collect per-cell expression when overlay requested ────────────────────
+  # -- Collect per-cell expression when overlay requested --------------------
   # Memory-efficient path: extract ONE gene row from the sparse matrix instead
-  # of densifying the full genes × cells matrix.  Uses the pre-normalised slot
+  # of densifying the full genes x cells matrix.  Uses the pre-normalised slot
   # (Seurat data / SCE logcounts) when available; falls back to raw counts.
   nc_cum  <- 0
   sc_data <- NULL
@@ -123,7 +123,7 @@ plot_gene_single <- function(
       if (!is.null(gene_mat)) {
         ig_sc <- which(rownames(gene_mat) == cust_gene)
         if (length(ig_sc) > 0) {
-          # Extract just the one gene row — stays cheap even for large objects
+          # Extract just the one gene row - stays cheap even for large objects
           expr_all     <- as.numeric(gene_mat[ig_sc[1], ])
           zt_str_cells <- as.character(meta[[zt_col]])[ct_mask]
           zt_num_cells <- tmeta$ZT_times[match(zt_str_cells, tmeta$zt_str)]
@@ -138,24 +138,24 @@ plot_gene_single <- function(
     }
   }
 
-  # ── White plot theme ───────────────────────────────────────────────────────
+  # -- White plot theme -------------------------------------------------------
   wt <- ggplot2::theme_bw() +
     ggplot2::theme(
       panel.background  = ggplot2::element_rect(fill="white", colour=NA),
       plot.background   = ggplot2::element_rect(fill="white", colour=NA),
       panel.grid.major  = ggplot2::element_line(colour="#d4d4d4"),
       panel.grid.minor  = ggplot2::element_blank(),
-      axis.text         = ggplot2::element_text(colour="black", size=11),
-      axis.title        = ggplot2::element_text(colour="black", size=11),
-      plot.title        = ggplot2::element_text(colour="black", size=12, face="bold"),
+      axis.text         = ggplot2::element_text(colour="black", size=16.5),
+      axis.title        = ggplot2::element_text(colour="black", size=16.5),
+      plot.title        = ggplot2::element_text(colour="black", size=18, face="bold"),
       legend.background = ggplot2::element_rect(fill="white", colour="#b0b0b0"),
-      legend.text       = ggplot2::element_text(colour="black", size=10),
+      legend.text       = ggplot2::element_text(colour="black", size=15),
       legend.title      = ggplot2::element_blank(),
       legend.position   = "top",
       legend.direction  = "horizontal"
     )
 
-  # ── Build plot ─────────────────────────────────────────────────────────────
+  # -- Build plot -------------------------------------------------------------
   cos_df  <- data.frame(ZT = tval, Expr = fval)
   mean_df <- data.frame(ZT = zt_numeric, Expr = Rzts)
   col_cos  <- "#2278B5"
@@ -173,7 +173,7 @@ plot_gene_single <- function(
                       cust_gene, pval, pcorr, acro_24, n_cells_type)
     )
 
-  # ── VIOLIN MODE ────────────────────────────────────────────────────────────
+  # -- VIOLIN MODE ------------------------------------------------------------
   if (print_scdata && !is.null(sc_data) && nc_cum > 0 && use_violin) {
     y_max <- max(stats::quantile(sc_data$Expr, 0.99) * 1.15,
                  max(Rzts, na.rm=TRUE) * 3)
@@ -200,14 +200,14 @@ plot_gene_single <- function(
                           linetype="dashed", colour=col_acro, linewidth=1.0) +
       ggplot2::annotate("text", x=acro_24, y=-Inf,
                         label=sprintf("ZT%.1f", acro_24),
-                        vjust=-0.4, hjust=-0.1, colour=col_acro, size=3.5) +
+                        vjust=-0.4, hjust=-0.1, colour=col_acro, size=7.0) +
       ggplot2::scale_colour_manual(
         values = c("Cosine fit" = col_cos, "Mean per ZT" = col_mean),
         breaks = c("Cosine fit", "Mean per ZT")   # "Violin" is shown via fill scale
       ) +
       ggplot2::ylim(0, y_max)
 
-  # ── DOTS / NORMAL MODE ─────────────────────────────────────────────────────
+  # -- DOTS / NORMAL MODE -----------------------------------------------------
   } else {
     if (print_scdata && !is.null(sc_data) && nc_cum > 0) {
       p <- p +
@@ -217,7 +217,7 @@ plot_gene_single <- function(
           width=0.25, size=0.8, alpha=0.22, inherit.aes=FALSE
         )
     }
-    # Decide which legend entries to show (no inline if() inside c() — ggplot2
+    # Decide which legend entries to show (no inline if() inside c() - ggplot2
     # v3.5+ requires override.aes length to match the number of displayed keys
     # exactly; inline if() evaluates to NULL when FALSE, silently changing the
     # vector length and causing "argument is of length zero").
@@ -247,7 +247,7 @@ plot_gene_single <- function(
                           linetype="dashed", colour=col_acro, linewidth=0.9) +
       ggplot2::annotate("text", x=acro_24, y=-Inf,
                         label=sprintf("ZT%.1f", acro_24),
-                        vjust=-0.4, hjust=-0.1, colour=col_acro, size=3.5) +
+                        vjust=-0.4, hjust=-0.1, colour=col_acro, size=7.0) +
       ggplot2::scale_colour_manual(values = sc_vals, breaks = sc_brks) +
       ggplot2::guides(
         colour = ggplot2::guide_legend(
@@ -319,7 +319,7 @@ save_batch_plots <- function(
   }
 
   if (!dir.exists(sub_dir)) dir.create(sub_dir, showWarnings=FALSE, recursive=TRUE)
-  message("  Saving ", length(gene_idx), " gene plots → ", sub_dir)
+  message("  Saving ", length(gene_idx), " gene plots -> ", sub_dir)
 
   col_cos  <- "#2278B5"; col_mean <- "#D65A0C"; col_acro <- "#7A0000"
   wt <- ggplot2::theme_bw() +
@@ -328,9 +328,10 @@ save_batch_plots <- function(
       plot.background  = ggplot2::element_rect(fill="white", colour=NA),
       panel.grid.major = ggplot2::element_line(colour="#d4d4d4"),
       panel.grid.minor = ggplot2::element_blank(),
-      axis.text        = ggplot2::element_text(colour="black", size=10),
-      axis.title       = ggplot2::element_text(colour="black", size=10),
-      plot.title       = ggplot2::element_text(colour="black", size=11, face="bold"),
+      axis.text        = ggplot2::element_text(colour="black", size=15),
+      axis.title       = ggplot2::element_text(colour="black", size=15),
+      plot.title       = ggplot2::element_text(colour="black", size=16.5, face="bold"),
+legend.text      = ggplot2::element_text(colour="black", size=13),
       legend.position  = "top",
       legend.title     = ggplot2::element_blank()
     )
@@ -361,7 +362,7 @@ save_batch_plots <- function(
       ggplot2::geom_vline(xintercept=acro24, linetype="dashed", colour=col_acro, linewidth=0.9) +
       ggplot2::annotate("text", x=acro24, y=-Inf,
                         label=sprintf("ZT%.1f",acro24),
-                        vjust=-0.4, hjust=-0.1, colour=col_acro, size=3.2) +
+                        vjust=-0.4, hjust=-0.1, colour=col_acro, size=6.4) +
       ggplot2::scale_colour_manual(
         values = c("Cosine fit"  = col_cos,
                    "Mean per ZT" = col_mean),

@@ -2,7 +2,7 @@
 % Please edit documentation in R/generate_heatmap.R
 \name{plot_clock_acrophase}
 \alias{plot_clock_acrophase}
-\title{Plot Gene Acrophase — Polar Chart (All Cell Types × Stage)}
+\title{Plot Gene Acrophase - Polar Chart (All Cell Types x Stage)}
 \usage{
 plot_clock_acrophase(
   results_list,

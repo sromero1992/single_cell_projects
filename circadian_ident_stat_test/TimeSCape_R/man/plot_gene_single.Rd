@@ -30,7 +30,7 @@ by run_timescape, i.e. the sanitised ct_safe string).}
 
 \item{print_scdata}{Logical. Overlay individual cell expression (default FALSE).}
 
-\item{sce}{Seurat object — required when print_scdata = TRUE.}
+\item{sce}{Seurat object - required when print_scdata = TRUE.}
 
 \item{celltype_col}{Seurat metadata column for cell type.}
 

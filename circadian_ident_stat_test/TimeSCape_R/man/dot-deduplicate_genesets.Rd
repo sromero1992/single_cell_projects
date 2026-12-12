@@ -17,11 +17,11 @@ Deduplicated named list.
 \description{
 Case-insensitive removal of five modifier prefixes when the base process
 already exists in the list:
-  POSITIVE_REGULATION_OF_X  → base X
-  NEGATIVE_REGULATION_OF_X  → base X
-  REGULATION_OF_X           → base X
-  POSITIVE_X                → base X
-  NEGATIVE_X                → base X
+  POSITIVE_REGULATION_OF_X  -> base X
+  NEGATIVE_REGULATION_OF_X  -> base X
+  REGULATION_OF_X           -> base X
+  POSITIVE_X                -> base X
+  NEGATIVE_X                -> base X
 }
 \details{
 Only removes a variant if the exact base name (same prefix, same suffix,

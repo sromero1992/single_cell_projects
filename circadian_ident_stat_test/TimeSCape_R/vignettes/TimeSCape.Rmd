@@ -1,0 +1,161 @@
+---
+title: "Cell-type-resolved circadian rhythm detection with TimeSCape"
+author: "Selim Romero and colleagues"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Cell-type-resolved circadian rhythm detection with TimeSCape}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+# Chunks are not evaluated at build time: the workflow needs a single-cell
+# time-course object and (for the pathway module) Bioconductor packages. Copy
+# the code into an R session with your own data to run it.
+knitr::opts_chunk$set(eval = FALSE, collapse = TRUE, comment = "#>")
+```
+
+## What TimeSCape does
+
+TimeSCape detects circadian gene-expression rhythms at single-cell resolution,
+*within each annotated cell type*, from a single-cell time-course experiment
+with known collection (Zeitgeber) times. For every gene in a cell type it fits a
+cosinor model
+
+$$f(t) = A\cdot\cos\!\big(2\pi (t-\varphi)/T\big) + M$$
+
+directly to the single-cell expression sampled across Zeitgeber times, and tests
+rhythmicity with an F-test, complemented by a population-level mean-concordance
+statistic evaluated at the timepoint level. It reports acrophase ($\varphi$),
+amplitude ($A$), mesor ($M$) and period ($T$) per gene per cell type, and
+provides heatmaps, single-gene plots, a Shiny interface, and a phase-resolved
+pathway-rhythm module.
+
+A note on interpretation: with one animal per timepoint, cells are
+pseudoreplicates, so the F-test is a sensitive *screen* rather than calibrated
+inference. TimeSCape therefore reports candidate rhythmic genes and recommends
+effect-size curation (a per-timepoint detection floor and an amplitude floor).
+See the accompanying methods paper for the full statistical treatment.
+
+## Installation
+
+```{r install}
+# CRAN / Bioconductor dependencies
+install.packages(c("minpack.lm", "future.apply", "pheatmap", "ggplot2",
+                   "rhandsontable", "shiny", "bslib"))
+if (!requireNamespace("BiocManager", quietly = TRUE)) install.packages("BiocManager")
+BiocManager::install("SingleCellExperiment")
+
+# Pathway module (optional)
+install.packages(c("msigdbr", "openxlsx"))
+BiocManager::install(c("clusterProfiler", "AUCell", "BiocParallel"))
+
+# TimeSCape itself (from a local clone or archive)
+# install.packages("TimeSCapeR_0.2.0.tar.gz", repos = NULL, type = "source")
+library(TimeSCapeR)
+```
+
+## Input
+
+TimeSCape accepts a `Seurat` object or a `SingleCellExperiment`. It needs two
+cell-level metadata columns: one giving the **cell type** and one giving the
+**Zeitgeber time** as a string such as `"ZT00"`, `"ZT06"`, ....
+
+```{r input}
+# obj <- readRDS("my_timecourse.rds")   # Seurat or SingleCellExperiment
+colnames(TimeSCapeR:::.get_meta(obj))   # inspect available metadata columns
+```
+
+## Step 1 - build the ZT time table
+
+`build_tmeta()` parses numeric ZT hours from the ZT string column. Inspect and,
+if needed, edit the numeric hours before analysis.
+
+```{r tmeta}
+tmeta <- build_tmeta(obj, zt_col = "ZT_str")
+tmeta
+```
+
+## Step 2 - run the analysis
+
+`run_timescape()` fits the cosinor per gene within a cell type and writes
+per-cell-type result tables (all genes, and the confident subset) to `outdir`.
+
+```{r run}
+res <- run_timescape(
+  obj             = obj,
+  celltype_col    = "cell_type",
+  zt_col          = "ZT_str",
+  tmeta           = tmeta,
+  custom_celltype = "SMC",        # omit to run every cell type
+  period12        = FALSE,         # 24-h period (TRUE for 12-h)
+  norm_str        = "lib_size",   # per-cell CPM x 1e4 + log1p
+  outdir          = "TimeSCape_output"
+)
+T1 <- res[[1]]$T1    # stats table: Genes, Amp, Acrophase_24, Mesor, Period,
+                     # pvalue, pvalue_corr, adjusted p-values
+head(T1)
+```
+
+A gene is a **candidate** rhythmic gene when both raw p-values are below 0.05.
+Because the F-test is inflated at single-cell N, curate candidates with the
+reported effect sizes: a per-timepoint detection floor (gene expressed in,
+e.g., at least 10% of the cells at its peak ZT) and an amplitude floor on the
+fitted log fold-change. Both quantities are in the output so thresholds can be
+tuned.
+
+## Step 3 - visualize
+
+```{r plots}
+# single gene: violin / dots + cosine fit + acrophase marker
+p <- plot_gene_single(tmeta = tmeta, cust_cells = "SMC", cust_gene = "Arntl",
+                      period12 = FALSE, print_scdata = TRUE, sce = obj,
+                      celltype_col = "cell_type", zt_col = "ZT_str",
+                      use_violin = TRUE, outdir = "TimeSCape_output/SMC")
+print(p)
+
+# z-scored heatmap of confident genes, sorted by acrophase
+generate_heatmap(celltype = "SMC", strict = TRUE, period12 = FALSE,
+                 outdir = "TimeSCape_output/SMC")
+```
+
+## Step 4 - phase-resolved pathway rhythms
+
+Beyond single genes, TimeSCape finds coordinated circadian *programs*: it bins
+the confident genes by acrophase, tests each phase window for pathway
+enrichment, scores per-cell pathway activity with AUCell, and then applies the
+same cosinor test to that activity so each enriched program is itself verified
+as rhythmic, with its own period and phase.
+
+```{r pathway}
+genesets <- pull_genesets(collection = "C2", subcategory = "CP:REACTOME",
+                          species = "Mus musculus")
+conf <- T1$pvalue < 0.05 & T1$pvalue_corr < 0.05
+pba  <- phase_bin_analysis(T1, conf_mask = conf, genesets = genesets, bin_width = 2)
+
+auc  <- auc_score_cells(obj, genesets = pba$phase_gs)
+pcos <- pathway_cosinor(auc, meta = TimeSCapeR:::.get_meta(obj),
+                        celltype_col = "cell_type", zt_col = "ZT_str",
+                        tmeta = tmeta, target_ct = "SMC")
+head(pcos$stats)   # per-pathway period, acrophase, amplitude, p-values
+
+plot_pathway_single(auc, pcos, meta = TimeSCapeR:::.get_meta(obj),
+                    celltype_col = "cell_type", zt_col = "ZT_str", tmeta = tmeta,
+                    target_ct = "SMC", target_pathway = pcos$stats$Pathway[1],
+                    use_violin = TRUE)
+```
+
+## Graphical interface
+
+For point-and-click use (no coding), launch the Shiny app, which exposes loading,
+analysis, heatmaps, the gene explorer, and a Pathway Rhythm tab:
+
+```{r gui}
+TimeSCape_GUI()
+```
+
+## Session information
+
+```{r session, eval = TRUE}
+sessionInfo()
+```

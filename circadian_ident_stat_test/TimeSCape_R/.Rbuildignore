@@ -1,0 +1,16 @@
+^app\.R$
+^.*\.bak.*$
+^.*\.bak_.*$
+^DESCRIPTION\.bak$
+^README\.html$
+^INSTALL\.html$
+^INSTALL\.md$
+^TimeSCape_output$
+^TimeSCape_v0\.2_summary\.md$
+^run_full_pipeline_.*\.R$
+^run_timescape_test\.R$
+^cran-comments\.md$
+^\.github$
+^doc$
+^Meta$
+^R_module_notes\.md$

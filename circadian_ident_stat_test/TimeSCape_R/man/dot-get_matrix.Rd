@@ -13,7 +13,7 @@
 SCE: "logcounts" then "normcounts").}
 }
 \value{
-A genes × cells sparse matrix.
+A genes x cells sparse matrix.
 }
 \description{
 Get expression matrix from Seurat or SingleCellExperiment (handles v4/v5 API)

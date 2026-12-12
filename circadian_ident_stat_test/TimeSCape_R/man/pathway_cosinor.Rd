@@ -16,7 +16,7 @@ pathway_cosinor(
 )
 }
 \arguments{
-\item{auc_mat}{Pathways × cells matrix from \code{auc_score_cells()}.}
+\item{auc_mat}{Pathways x cells matrix from \code{auc_score_cells()}.}
 
 \item{meta}{data.frame of cell-level metadata (.get_meta(obj)).}
 
@@ -35,8 +35,8 @@ pathway_cosinor(
 \value{
 A list with:
   \describe{
-    \item{stats}{data.frame — one row per pathway; same columns as run_timescape T1.}
-    \item{zt_means}{data.frame — per-ZT mean AUC; pathways × ZT.}
+    \item{stats}{data.frame - one row per pathway; same columns as run_timescape T1.}
+    \item{zt_means}{data.frame - per-ZT mean AUC; pathways x ZT.}
   }
 }
 \description{

@@ -17,7 +17,6 @@ from .utils      import bh_adjust, wrap_acrophase
 from .pathway    import (pull_genesets, phase_bin_analysis,
                          auc_score_cells, pathway_cosinor,
                          write_pathway_results)
-from .grn        import select_hub_genes, plot_grn_timeseries
 
 __version__ = "0.2.0"
 __author__  = "Selim Romero"
@@ -39,9 +38,6 @@ __all__ = [
     "auc_score_cells",
     "pathway_cosinor",
     "write_pathway_results",
-    # GRN
-    "select_hub_genes",
-    "plot_grn_timeseries",
     # Utilities
     "bh_adjust",
     "wrap_acrophase",

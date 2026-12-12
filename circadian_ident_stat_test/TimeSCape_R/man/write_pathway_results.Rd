@@ -7,7 +7,7 @@
 write_pathway_results(results, outpath, celltype = "")
 }
 \arguments{
-\item{results}{List returned by \code{pathway_cosinor()} — must have \code{$stats}.}
+\item{results}{List returned by \code{pathway_cosinor()} - must have \code{$stats}.}
 
 \item{outpath}{Full path for the output .xlsx file.}
 

@@ -23,10 +23,15 @@ phase_bin_analysis(
 
 \item{conf_mask}{Logical vector (length = nrow(T1)) marking confident genes.}
 
+\item{genesets}{Named list of gene-symbol vectors (e.g. from
+\code{pull_genesets()}); each element holds one pathway's genes.}
+
 \item{bin_width}{Phase window width in hours (default 1). Use 3 for
 8-ZT designs (one ZT interval per bin); use 1 for tight co-regulation.}
 
 \item{n_top}{Max enriched pathways kept per bin (default 5).}
+
+\item{min_overlap}{Minimum overlapping genes for a pathway hit (default 3).}
 
 \item{min_bin_genes}{Minimum confident genes in a bin to attempt ORA (default 5).}
 
@@ -39,17 +44,6 @@ bins where BH over-corrects.}
 \item{exclude_patterns}{Optional character vector of regex patterns.
 Pathways whose IDs match any pattern are dropped before keeping top hits.
 e.g. \code{c("SARS", "CARDIAC", "PARKINSON", "AXON_GUID")}.}
-
-\item{TERM2GENE}{Two-column data.frame with columns \code{gs_name} and
-\code{gene_symbol} (exactly as returned by msigdbr and used in the
-production pipeline scripts).  Combine databases before passing:
-\code{dplyr::bind_rows(msigdbr(...kegg...), msigdbr(...reactome...), msigdbr(...gobp...))
-  |> dplyr::select(gs_name, gene_symbol)}.}
-
-\item{min_gs_size}{Minimum pathway size after intersecting with universe
-(default 10).}
-
-\item{max_gs_size}{Maximum pathway size (default 500).}
 }
 \value{
 Invisibly: a list with
@@ -64,15 +58,15 @@ Invisibly: a list with
 }
 \description{
 Genes in the same pathway but opposite acrophases cancel each other when
-scored together — a ZT6-peaking gene and a ZT18-peaking gene in the same
+scored together - a ZT6-peaking gene and a ZT18-peaking gene in the same
 AUCell set produce a flat average with no circadian signal.
 This function solves that by:
   1. Binning confident circadian genes into narrow acrophase windows.
   2. Running clusterProfiler::enricher() ORA per bin using the same
      TERM2GENE data.frame built from msigdbr for the rest of the pipeline.
      The background is the set of genes actually tested by run_timescape()
-     — not the whole genome.
-  3. Building PHASE-RESTRICTED gene sets = pathway genes ∩ bin genes.
+     - not the whole genome.
+  3. Building PHASE-RESTRICTED gene sets = pathway genes  intersect  bin genes.
      Every member peaks in the same narrow window so AUCell scores
      oscillate coherently.
 }

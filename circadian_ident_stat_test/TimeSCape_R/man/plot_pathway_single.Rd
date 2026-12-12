@@ -19,7 +19,7 @@ plot_pathway_single(
 )
 }
 \arguments{
-\item{auc_mat}{Pathways × cells matrix from \code{auc_score_cells()}.}
+\item{auc_mat}{Pathways x cells matrix from \code{auc_score_cells()}.}
 
 \item{path_results}{List returned by \code{pathway_cosinor()} with \code{$stats} and \code{$zt_means}.}
 

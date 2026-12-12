@@ -1,12 +1,12 @@
 # ============================================================================
-# TimeSCape v0.2 — R Main Analysis Pipeline
+# TimeSCape v0.2 - R Main Analysis Pipeline
 # Seurat-native version
 # ============================================================================
 #
 # DIFFERENCES FROM MATLAB v0.2:
 # 1. INPUT: Accepts Seurat objects directly. Cell type and ZT time are
 #    specified as metadata column names (e.g. celltype_col="cell_type",
-#    zt_col="ZT_str"). No manual tmeta table needed — ZT times are parsed
+#    zt_col="ZT_str"). No manual tmeta table needed - ZT times are parsed
 #    automatically from strings like "ZT00", "ZT03", "ZT12".
 #    If your ZT column uses a different format, use build_tmeta()
 #    to inspect and adjust the parsed numeric values before running.
@@ -23,11 +23,11 @@
 # ============================================================================
 
 
-# ── Top-level block-fitting helper ────────────────────────────────────────────
+# -- Top-level block-fitting helper --------------------------------------------
 # Defined OUTSIDE run_timescape() so its enclosing environment is the
 # source-file global scope (where estimate_phaseR lives).  This is critical
 # for parallel workers: future serialises .timescape_fit_block and its
-# closure chain — if the function were defined inside run_timescape(), the
+# closure chain - if the function were defined inside run_timescape(), the
 # entire function frame (including the full Seurat object and global expression
 # matrix) would be captured in the closure and sent to every worker.
 #
@@ -40,10 +40,10 @@
                                   norm_fac  = NULL) {
   nb        <- length(g_idx_block)
 
-  # Densify only this block (≤200 genes × n_cells_ct doubles).
+  # Densify only this block (<=200 genes x n_cells_ct doubles).
   # If norm_fac is provided (lib_size path), apply log1p-normalisation here
-  # rather than pre-normalising the full sparse slice — avoids one extra
-  # genes × cells copy in the caller before serialisation to workers.
+  # rather than pre-normalising the full sparse slice - avoids one extra
+  # genes x cells copy in the caller before serialisation to workers.
   X_blk_raw <- as.matrix(X_sp[g_idx_block, , drop = FALSE])
   X_blk <- if (!is.null(norm_fac)) log1p(X_blk_raw * norm_fac[col(X_blk_raw)])
             else X_blk_raw
@@ -107,13 +107,13 @@
 #' @param obj            A Seurat or SingleCellExperiment object.
 #' @param use_normalized If TRUE, use pre-normalised slot (Seurat: "data";
 #'                       SCE: "logcounts" then "normcounts").
-#' @return A genes × cells sparse matrix.
+#' @return A genes x cells sparse matrix.
 #' @keywords internal
 .get_matrix <- function(obj, use_normalized = FALSE) {
   if (inherits(obj, "Seurat")) {
     slot_name <- if (use_normalized) "data" else "counts"
 
-    # ── Seurat v4: GetAssayData(slot = ...) ─────────────────────────────────
+    # -- Seurat v4: GetAssayData(slot = ...) ---------------------------------
     mat <- tryCatch(
       Seurat::GetAssayData(obj, assay = "RNA", slot = slot_name),
       error   = function(e) NULL,
@@ -121,22 +121,22 @@
     )
     if (!is.null(mat) && prod(dim(mat)) > 0) return(mat)
 
-    # ── Seurat v5: GetAssayData(layer = ...) ────────────────────────────────
+    # -- Seurat v5: GetAssayData(layer = ...) --------------------------------
     mat <- tryCatch(
       Seurat::GetAssayData(obj, assay = "RNA", layer = slot_name),
       error = function(e) NULL
     )
     if (!is.null(mat) && prod(dim(mat)) > 0) return(mat)
 
-    # ── Seurat v5: SeuratObject::LayerData (LayerData is in SeuratObject,
-    #    not re-exported by Seurat — must call via SeuratObject::) ───────────
+    # -- Seurat v5: SeuratObject::LayerData (LayerData is in SeuratObject,
+    #    not re-exported by Seurat - must call via SeuratObject::) -----------
     mat <- tryCatch(
       SeuratObject::LayerData(obj, layer = slot_name),
       error = function(e) NULL
     )
     if (!is.null(mat) && prod(dim(mat)) > 0) return(mat)
 
-    # ── Seurat v5: direct bracket accessor obj[["RNA"]][[layer]] ────────────
+    # -- Seurat v5: direct bracket accessor obj[["RNA"]][[layer]] ------------
     mat <- tryCatch(
       obj[["RNA"]][[slot_name]],
       error = function(e) NULL
@@ -147,13 +147,13 @@
       "Cannot extract '", slot_name, "' matrix from Seurat object. ",
       "Make sure the RNA assay is present. ",
       "For Seurat v5 with split layers (multi-sample before integration), ",
-      "run: obj <- JoinLayers(obj)  — then retry. ",
+      "run: obj <- JoinLayers(obj)  - then retry. ",
       "If your data only has a 'data' (log-normalised) slot and counts is empty, ",
       "use norm_str='logcounts' instead of norm_str='lib_size'."
     )
 
   } else {
-    # ── SingleCellExperiment / SummarizedExperiment ──────────────────────────
+    # -- SingleCellExperiment / SummarizedExperiment --------------------------
     if (use_normalized) {
       tryCatch(
         SummarizedExperiment::assay(obj, "logcounts"),
@@ -184,6 +184,7 @@
 #'
 #' @param obj     A Seurat or SingleCellExperiment object.
 #' @param zt_col  Name of the metadata column holding ZT strings.
+#' @param seurat_obj A Seurat object (alias argument used by build_tmeta_from_seurat()).
 #' @return A data.frame with columns: zt_str (original values), ZT_times (numeric hrs).
 #'         Rows are sorted by ZT_times.  Inspect and adjust ZT_times manually
 #'         if automatic parsing fails for your naming convention.
@@ -222,7 +223,7 @@ build_tmeta_from_seurat <- function(seurat_obj, zt_col) build_tmeta(seurat_obj, 
 #' p-values, writes 6 CSVs per cell type, and optionally generates heatmaps.
 #'
 #' Accepts either a \strong{Seurat} object or a \strong{SingleCellExperiment}
-#' (Bioconductor) object — the type is detected automatically.
+#' (Bioconductor) object - the type is detected automatically.
 #'
 #' @param obj            A Seurat \emph{or} SingleCellExperiment object.
 #'                       Cell-level metadata is read from \code{obj@meta.data}
@@ -258,10 +259,10 @@ build_tmeta_from_seurat <- function(seurat_obj, zt_col) build_tmeta(seurat_obj, 
 #' @param group_col      Optional. Metadata column name for a second grouping variable
 #'                       (e.g. cancer stage, treatment, replicate).  When provided,
 #'                       the analysis is run independently for every
-#'                       (cell_type × group) combination, each written to its own
+#'                       (cell_type x group) combination, each written to its own
 #'                       subdirectory  outdir/CellType_Group/.
 #'                       NULL (default) = no secondary grouping (single loop over
-#'                       cell types only — equivalent to previous behaviour).
+#'                       cell types only - equivalent to previous behaviour).
 #' @param custom_group   Character vector of group values to restrict analysis.
 #'                       NULL (default) = all unique values in group_col.
 #' @param custom_zt      Character vector of ZT string values to keep,
@@ -271,7 +272,7 @@ build_tmeta_from_seurat <- function(seurat_obj, zt_col) build_tmeta(seurat_obj, 
 #'                       peak RAM inside each cell-type loop.
 #' @param n_workers      Integer. Number of parallel workers for gene-block fitting.
 #'                       \describe{
-#'                         \item{1L}{Sequential (plain \code{lapply}) — no data copies,
+#'                         \item{1L}{Sequential (plain \code{lapply}) - no data copies,
 #'                           minimum RAM. Recommended for near-dense matrices (decontX,
 #'                           MAGIC-imputed) or when total RAM is close to the matrix size.}
 #'                         \item{>1}{Parallel via \code{future.apply::future_lapply}.
@@ -322,7 +323,7 @@ run_timescape <- function(
 ) {
   tic <- proc.time()["elapsed"]
 
-  # ── Validate inputs ─────────────────────────────────────────────────────────
+  # -- Validate inputs ---------------------------------------------------------
   if (!inherits(obj, c("Seurat", "SingleCellExperiment", "SummarizedExperiment")))
     stop("obj must be a Seurat or SingleCellExperiment object. Got: ", class(obj)[1])
 
@@ -331,15 +332,15 @@ run_timescape <- function(
   obj_type <- if (inherits(obj, "Seurat")) "Seurat" else "SCE"
   message("Input type detected: ", obj_type)
 
-  # ── Parallel plan ─────────────────────────────────────────────────────────────
-  # n_workers = 1 → plain lapply, no data serialisation, no worker copies.
-  # n_workers > 1 → future_lapply; sends only the per-cell-type sparse slice.
+  # -- Parallel plan -------------------------------------------------------------
+  # n_workers = 1 -> plain lapply, no data serialisation, no worker copies.
+  # n_workers > 1 -> future_lapply; sends only the per-cell-type sparse slice.
   #
   # NOTE: .timescape_fit_block is defined at file scope (outside this function)
-  # so its closure captures only estimate_phaseR and base R functions — it does
+  # so its closure captures only estimate_phaseR and base R functions - it does
   # NOT capture the Seurat object or global expression matrix even in parallel.
   if (n_workers == 1L) {
-    message("  Workers: 1 (sequential — no copies, recommended for dense matrices)")
+    message("  Workers: 1 (sequential - no copies, recommended for dense matrices)")
     use_future <- FALSE
   } else {
     use_future <- TRUE
@@ -371,7 +372,7 @@ run_timescape <- function(
     stop(sprintf("zt_col='%s' not in metadata. Available: %s",
                  zt_col, paste(colnames(meta), collapse=", ")))
 
-  # ── Optional second grouping column ──────────────────────────────────────────
+  # -- Optional second grouping column ------------------------------------------
   use_groups <- !is.null(group_col) &&
                 length(trimws(group_col)) > 0 &&
                 trimws(group_col) != "None"
@@ -393,7 +394,7 @@ run_timescape <- function(
     groups_all <- NULL
   }
 
-  # ── Build tmeta if not provided ─────────────────────────────────────────────
+  # -- Build tmeta if not provided ---------------------------------------------
   if (is.null(tmeta)) {
     tmeta <- build_tmeta(obj, zt_col)
     message("Auto-built tmeta from '", zt_col, "':")
@@ -403,18 +404,18 @@ run_timescape <- function(
     stop("tmeta$ZT_times contains NA. Parse ZT times manually and pass via tmeta=.")
 
   per_label <- if (period12) "_period_12_" else "_period_24_"
-  message("TimeSCape — period: ", if (period12) "12 hr" else "24 hr")
+  message("TimeSCape - period: ", if (period12) "12 hr" else "24 hr")
   message("  Normalisation: ", norm_str)
 
   if (norm_str == "none")
-    message("  ⚠  norm_str='none': ensure counts slot holds raw or log-normalised ",
-            "counts, NOT ScaleData output (mean=0, sd=1 per gene — removes MESOR).")
+    message("  !  norm_str='none': ensure counts slot holds raw or log-normalised ",
+            "counts, NOT ScaleData output (mean=0, sd=1 per gene - removes MESOR).")
 
   if (!dir.exists(outdir)) dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
 
-  # ── Pull global expression matrix (SPARSE — never densify at full scale) ─────
-  # "lib_size" / "none" → raw counts slot (sparse stays sparse)
-  # "logcounts"         → pre-normalised data slot
+  # -- Pull global expression matrix (SPARSE - never densify at full scale) -----
+  # "lib_size" / "none" -> raw counts slot (sparse stays sparse)
+  # "logcounts"         -> pre-normalised data slot
   #
   # For decontX outputs (near-dense, 50-80% non-zero), keeping as sparse still
   # avoids the extra copies that as.matrix() would create globally.
@@ -423,12 +424,12 @@ run_timescape <- function(
   if (use_prebuilt_norm) {
     X_global          <- .get_matrix(obj, use_normalized = TRUE)   # sparse
     gene_names_global <- rownames(X_global)
-    message(sprintf("  Global matrix (log-norm): %d genes × %d cells",
+    message(sprintf("  Global matrix (log-norm): %d genes x %d cells",
                     nrow(X_global), ncol(X_global)))
   } else {
     X_global_raw      <- .get_matrix(obj, use_normalized = FALSE)  # sparse
     gene_names_global <- rownames(X_global_raw)
-    message(sprintf("  Global matrix (raw counts): %d genes × %d cells",
+    message(sprintf("  Global matrix (raw counts): %d genes x %d cells",
                     nrow(X_global_raw), ncol(X_global_raw)))
   }
 
@@ -445,7 +446,7 @@ run_timescape <- function(
             length(keep_genes), " genes kept")
   }
 
-  # ── Cell-type loop ───────────────────────────────────────────────────────────
+  # -- Cell-type loop -----------------------------------------------------------
   cell_type_vec  <- as.character(meta[[celltype_col]])
   zt_str_vec     <- as.character(meta[[zt_col]])
   cell_types_all <- sort(unique(cell_type_vec))
@@ -463,7 +464,7 @@ run_timescape <- function(
 
     for (grp in iter_groups) {
 
-      # ── Combo label for directory / file naming ──────────────────────────
+      # -- Combo label for directory / file naming --------------------------
       ct_safe    <- gsub("^_|_$", "", gsub("_+", "_", gsub("[^[:alnum:]_]", "_", trimws(ct))))
       grp_safe   <- if (!is.null(grp))
                       gsub("^_|_$", "", gsub("_+", "_", gsub("[^[:alnum:]_]", "_", trimws(as.character(grp)))))
@@ -479,9 +480,9 @@ run_timescape <- function(
 
       ct_outdir <- file.path(outdir, combo_name)
       if (!dir.exists(ct_outdir)) dir.create(ct_outdir, showWarnings=FALSE, recursive=TRUE)
-      message("  Output → ", ct_outdir)
+      message("  Output -> ", ct_outdir)
 
-      # ── Cell mask ─────────────────────────────────────────────────────────
+      # -- Cell mask ---------------------------------------------------------
       ct_mask <- cell_type_vec == ct
       if (!is.null(grp))       ct_mask <- ct_mask & (group_vec == grp)
       if (!is.null(custom_zt)) {
@@ -492,8 +493,8 @@ run_timescape <- function(
 
       zt_ct_str <- zt_str_vec[ct_mask]
 
-      # ── Per-cell-type sparse slice ─────────────────────────────────────────
-      # NEVER call as.matrix() here — that would densify genes × cells_ct.
+      # -- Per-cell-type sparse slice -----------------------------------------
+      # NEVER call as.matrix() here - that would densify genes x cells_ct.
       # Densification is deferred to per-block level inside .timescape_fit_block.
       if (use_prebuilt_norm) {
         X_ct <- X_global[, ct_mask, drop = FALSE]
@@ -504,8 +505,8 @@ run_timescape <- function(
         cs[cs == 0] <- 1  # avoid divide-by-zero for empty cells
         # Store per-cell norm factors as a plain vector.  The raw sparse slice is
         # passed to workers AS-IS; each worker applies log1p( X_blk * nf ) on its
-        # own small dense block.  This avoids creating a full genes × cells
-        # normalised copy before serialisation — saves one large intermediate matrix.
+        # own small dense block.  This avoids creating a full genes x cells
+        # normalised copy before serialisation - saves one large intermediate matrix.
         norm_fac <- pmax(1e4 / cs, 0)  # pmax guards against negative cs edge cases
         X_ct     <- X_ct_raw
         rm(X_ct_raw); gc(verbose = FALSE)
@@ -517,48 +518,48 @@ run_timescape <- function(
       # norm_fac is NULL unless lib_size path was chosen
       if (!exists("norm_fac")) norm_fac <- NULL
 
-      message(sprintf("  Slice: %d genes × %d cells  (%.1f MB sparse)",
+      message(sprintf("  Slice: %d genes x %d cells  (%.1f MB sparse)",
                       nrow(X_ct), ncol(X_ct),
                       object.size(X_ct) / 1024^2))
 
       gene_names <- gene_names_global
 
-      # ── ZT mapping ────────────────────────────────────────────────────────
+      # -- ZT mapping --------------------------------------------------------
       zt_num_ct <- tmeta$ZT_times[match(zt_ct_str, tmeta$zt_str)]
       zt_present <- sort(unique(zt_num_ct[!is.na(zt_num_ct)]))
       nzts       <- length(zt_present)
       message("  Time points: ", nzts, " / ", nexpected_zts, " expected")
 
       if (nzts < 4) {
-        warning("  '", ct, "' has fewer than 4 time points — skipping.")
+        warning("  '", ct, "' has fewer than 4 time points - skipping.")
         rm(X_ct); gc(verbose = FALSE)
         next
       }
       if (nzts < nexpected_zts)
-        message("  ⚠ Missing ", nexpected_zts - nzts,
-                " time point(s) — fitting on available points only.")
+        message("  ! Missing ", nexpected_zts - nzts,
+                " time point(s) - fitting on available points only.")
 
       zt_labels <- tmeta$zt_str[match(zt_present, tmeta$ZT_times)]
       ngenes    <- nrow(X_ct)
       if (ngenes == 0) {
-        warning("  No genes for '", ct, "' — skipping.")
+        warning("  No genes for '", ct, "' - skipping.")
         rm(X_ct); gc(verbose = FALSE)
         next
       }
 
-      # ── Block cosinor fitting ──────────────────────────────────────────────
+      # -- Block cosinor fitting ----------------------------------------------
       # block_size controls peak dense RAM per iteration:
-      #   e.g. 100 genes × 50k cells × 8 bytes = 40 MB per block
+      #   e.g. 100 genes x 50k cells x 8 bytes = 40 MB per block
       # For decontX / MAGIC (near-dense), smaller blocks reduce RAM spikes.
       n_cells_ct <- ncol(X_ct)
       block_size <- if (n_cells_ct > 50000L) 50L else if (n_cells_ct > 20000L) 100L else 200L
       gene_blocks <- split(seq_len(ngenes), ceiling(seq_len(ngenes) / block_size))
-      message(sprintf("  Fitting %d genes in %d blocks of ≤%d  [%d cells, %s]",
+      message(sprintf("  Fitting %d genes in %d blocks of <=%d  [%d cells, %s]",
                       ngenes, length(gene_blocks), block_size, n_cells_ct,
                       if (use_future) sprintf("%d workers", n_workers) else "sequential"))
 
       if (!use_future) {
-        # ── Sequential: no copies, no serialisation ──────────────────────────
+        # -- Sequential: no copies, no serialisation --------------------------
         results_blocks <- lapply(
           gene_blocks, .timescape_fit_block,
           X_sp     = X_ct,
@@ -569,9 +570,9 @@ run_timescape <- function(
           norm_fac = norm_fac   # NULL for logcounts/none; vector for lib_size
         )
       } else {
-        # ── Parallel: send sparse slice + norm_fac vector to workers ─────────
+        # -- Parallel: send sparse slice + norm_fac vector to workers ---------
         # .timescape_fit_block is top-level so its closure captures only
-        # estimate_phaseR — not the Seurat object or global expression matrix.
+        # estimate_phaseR - not the Seurat object or global expression matrix.
         # norm_fac (lib_size path) replaces sending a pre-normalised dense copy.
         results_blocks <- future.apply::future_lapply(
           gene_blocks,
@@ -591,10 +592,10 @@ run_timescape <- function(
         )
       }
 
-      # ── Free the per-cell-type matrix — no longer needed ──────────────────
+      # -- Free the per-cell-type matrix - no longer needed ------------------
       rm(X_ct); gc(verbose = FALSE)
 
-      # ── Flatten blocks ────────────────────────────────────────────────────
+      # -- Flatten blocks ----------------------------------------------------
       amp_v  <- unlist(lapply(results_blocks, `[[`, "amp"))
       mesor_v<- unlist(lapply(results_blocks, `[[`, "mesor"))
       acro_v <- unlist(lapply(results_blocks, `[[`, "acro"))
@@ -604,19 +605,19 @@ run_timescape <- function(
       R0_mat <- do.call(rbind, lapply(results_blocks, `[[`, "R0mat"))
       rm(results_blocks); gc(verbose = FALSE)
 
-      # ── Diagnostic: warn when all genes failed ─────────────────────────────
+      # -- Diagnostic: warn when all genes failed -----------------------------
       n_na <- sum(is.na(pval_v))
       if (n_na == ngenes) {
         warning(
-          "  ⚠  ALL ", ngenes, " genes returned NA for '", ct, "'.\n",
+          "  !  ALL ", ngenes, " genes returned NA for '", ct, "'.\n",
           "  Possible causes:\n",
-          "  1. norm_str='lib_size' but counts slot is empty → use norm_str='logcounts'\n",
-          "  2. estimate_phaseR unavailable in parallel workers → retry n_workers=1\n",
+          "  1. norm_str='lib_size' but counts slot is empty -> use norm_str='logcounts'\n",
+          "  2. estimate_phaseR unavailable in parallel workers -> retry n_workers=1\n",
           "  3. Severe NaN/Inf in the expression matrix after normalisation\n",
           "  Retry with n_workers=1 to isolate the issue."
         )
       } else if (n_na > 0) {
-        message(sprintf("  (%d / %d genes returned NA — likely zero/very low expression)",
+        message(sprintf("  (%d / %d genes returned NA - likely zero/very low expression)",
                         n_na, ngenes))
       }
 
@@ -624,7 +625,7 @@ run_timescape <- function(
       pd     <- if (period12) 12 else 24
       acro24 <- acro_v %% 24
 
-      # BH correction — include ALL genes in the denominator, treating genes
+      # BH correction - include ALL genes in the denominator, treating genes
       # that failed NLS fitting (NA p-value) as p = 1.  This matches MATLAB
       # behaviour where zero-expression genes contribute to the rank denominator
       # rather than being silently dropped before correction.  The NA rows are
@@ -634,7 +635,7 @@ run_timescape <- function(
       padj_v   <- stats::p.adjust(pval_for_adj, method = "BH")
       padj_mac <- stats::p.adjust(pmac_for_adj, method = "BH")
 
-      # ── Build T1 (stats table) ────────────────────────────────────────────
+      # -- Build T1 (stats table) --------------------------------------------
       T1 <- data.frame(
         Genes           = gene_names,
         Amp             = amp_v,
@@ -656,13 +657,13 @@ run_timescape <- function(
       T1     <- T1[valid, ]
       R0_mat <- R0_mat[valid, , drop = FALSE]
 
-      # Sort: pvalue_adj_corr ↑, pvalue_adj ↑, Acrophase_24 ↑, Abs_Amp ↓
+      # Sort: pvalue_adj_corr up, pvalue_adj up, Acrophase_24 up, Abs_Amp down
       ord    <- order(T1$pvalue_adj_corr, T1$pvalue_adj, T1$Acrophase_24, -T1$Abs_Amp)
       T1     <- T1[ord, ]
       R0_mat <- R0_mat[ord, , drop = FALSE]
       rownames(T1) <- NULL
 
-      # ── Build T2 (per-ZT mean expression) ────────────────────────────────
+      # -- Build T2 (per-ZT mean expression) --------------------------------
       T2 <- data.frame(Genes = T1$Genes, stringsAsFactors = FALSE)
       for (j in seq_along(zt_labels)) T2[[zt_labels[j]]] <- R0_mat[, j]
 
@@ -683,7 +684,7 @@ run_timescape <- function(
       message("  Genes tested   : ", nrow(T1))
       message("  Confident (F+corr p<0.05): ", sum(conf_both))
 
-      # ── Write CSVs ────────────────────────────────────────────────────────
+      # -- Write CSVs --------------------------------------------------------
       fbase <- paste0(combo_name, per_label)
       write.csv(T1, file.path(ct_outdir, paste0(fbase, "circadian_analysis_all.csv")),
                 row.names = FALSE)
@@ -700,7 +701,7 @@ run_timescape <- function(
                   row.names = FALSE)
       }
 
-      # ── Optional heatmap ─────────────────────────────────────────────────
+      # -- Optional heatmap -------------------------------------------------
       if (plot_heat && nrow(T1_conf) > 1) {
         tryCatch(
           generate_heatmap(combo_name, strict = TRUE, custom_name = "",
@@ -731,7 +732,7 @@ run_timescape <- function(
     }  # end group loop
   }  # end cell-type loop
 
-  # ── Cross-cell-type summary CSV ──────────────────────────────────────────────
+  # -- Cross-cell-type summary CSV ----------------------------------------------
   if (length(summary_rows) > 0) {
     summary_tbl <- do.call(rbind, summary_rows)
     write.csv(summary_tbl,

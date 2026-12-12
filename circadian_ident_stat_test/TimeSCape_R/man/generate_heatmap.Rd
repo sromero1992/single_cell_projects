@@ -36,6 +36,6 @@ Invisibly: the pheatmap list (when return_obj=TRUE), else NULL.
 }
 \description{
 Reads CSVs written by run_timescape(), filters/sorts genes, and renders a
-blue-white-red z-score heatmap (genes × ZT time points) equivalent to the
+blue-white-red z-score heatmap (genes x ZT time points) equivalent to the
 MATLAB generateHeatmap_circ_simple().
 }

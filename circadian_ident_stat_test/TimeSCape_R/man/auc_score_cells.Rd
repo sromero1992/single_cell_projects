@@ -23,12 +23,14 @@ auc_score_cells(
 \item{auc_max_rank}{Fraction of genes to use for AUC calculation (default 0.05 = top 5\%).}
 
 \item{n_cores}{Number of cores for AUCell (default 1).}
+
+\item{min_gs_size}{Minimum gene-set size kept after overlapping with the matrix (default 3).}
 }
 \value{
-A pathways × cells matrix of AUC scores (values 0–1).
+A pathways x cells matrix of AUC scores (values 0-1).
 }
 \description{
 Builds a ranking of genes per cell from the expression matrix, then
 computes the Area Under the Curve (AUC) for each gene set.  Returns a
-matrix of AUC scores (pathways × cells).
+matrix of AUC scores (pathways x cells).
 }

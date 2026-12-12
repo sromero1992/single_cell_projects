@@ -13,6 +13,8 @@ build_tmeta_from_seurat(seurat_obj, zt_col)
 \item{obj}{A Seurat or SingleCellExperiment object.}
 
 \item{zt_col}{Name of the metadata column holding ZT strings.}
+
+\item{seurat_obj}{A Seurat object (alias argument used by build_tmeta_from_seurat()).}
 }
 \value{
 A data.frame with columns: zt_str (original values), ZT_times (numeric hrs).

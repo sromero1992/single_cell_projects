@@ -37,6 +37,6 @@ A named list: each element is a character vector of gene symbols.
 }
 \description{
 Removes "child" terms whose name is a prefix-extended form of a shorter
-"parent" term — e.g. "GOBP_POSITIVE_REGULATION_OF_T_CELL_ACTIVATION" is
+"parent" term - e.g. "GOBP_POSITIVE_REGULATION_OF_T_CELL_ACTIVATION" is
 dropped when "GOBP_T_CELL_ACTIVATION" already exists in the set.
 }

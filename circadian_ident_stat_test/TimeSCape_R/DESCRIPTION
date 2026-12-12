@@ -1,29 +1,58 @@
 Package: TimeSCapeR
-Title: Circadian Rhythm Detection from Single-Cell RNA-Seq Data
+Title: Cell-Type-Resolved Circadian Rhythm Detection from Single-Cell RNA-Seq
 Version: 0.2.0
 Authors@R: c(
-  person("Translation", "Claude", email = "claude@anthropic.com", role = c("aut", "cre"))
-)
-Description: TimeSCape v0.2 translated from MATLAB to R. Detects circadian rhythms
-  in single-cell expression data through cosinor fitting, statistical testing,
-  and interactive visualization. Provides command-line pipeline (run_timescape)
-  and web-based GUI (Shiny app).
-License: MIT
+    person("Selim", "Romero", email = "ssromerogon@tamu.edu", role = c("aut","cre")),
+    person("Shreyan", "Gupta", role = "aut"),
+    person("Robert R.", "Chapkin", role = "aut"),
+    person("James J.", "Cai", role = "aut"),
+    person("Yang", "Ni", role = "aut"),
+    person("Shogo", "Sato", role = "aut"))
+Description: Detects circadian gene-expression rhythms at single-cell resolution
+    within annotated cell types. For each gene a cosinor model is fit to
+    single-cell expression across Zeitgeber times and tested for rhythmicity
+    with an F-test and a population-level mean-concordance statistic, with
+    Benjamini-Hochberg adjustment and interpretable effect-size curation.
+    Provides z-scored heatmaps and single-gene plots, a 'shiny' graphical
+    interface, and a phase-resolved pathway module that bins rhythmic genes by
+    phase, tests each window for enrichment, and verifies the rhythm and period
+    of each pathway program.
+License: MIT + file LICENSE
+URL: https://github.com/ORG/TimeSCape
+BugReports: https://github.com/ORG/TimeSCape/issues
+biocViews: Software, SingleCell, RNASeq, GeneExpression, TimeCourse, Transcriptomics, Regression, GeneSetEnrichment, Visualization
 Depends:
-  R (>= 4.0)
+    R (>= 4.0)
 Imports:
-  SingleCellExperiment,
-  future.apply,
-  minpack.lm,
-  stats,
-  pheatmap,
-  ggplot2,
-  rhandsontable,
-  shiny,
-  bslib,
-  grid,
-  grDevices
+    stats,
+    utils,
+    grDevices,
+    Matrix,
+    SummarizedExperiment,
+    future,
+    future.apply,
+    minpack.lm,
+    ggplot2,
+    pheatmap,
+    shiny,
+    Seurat,
+    SeuratObject,
+    dplyr
 Suggests:
-  testthat
+    SingleCellExperiment,
+    bslib,
+    rhandsontable,
+    shinyFiles,
+    BiocManager,
+    scuttle,
+    msigdbr,
+    clusterProfiler,
+    AUCell,
+    BiocParallel,
+    openxlsx,
+    testthat,
+    knitr,
+    rmarkdown
+VignetteBuilder: knitr
 Encoding: UTF-8
-RoxygenNote: 7.2.0
+Config/roxygen2/version: 8.1.2

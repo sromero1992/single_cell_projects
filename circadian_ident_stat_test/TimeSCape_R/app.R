@@ -13,10 +13,25 @@ library(future)
 library(future.apply)
 
 # Source pipeline functions
-source("R/estimate_phaseR.R")
-source("R/run_timescape.R")
-source("R/generate_heatmap.R")
-source("R/plot_gene.R")
+# Load pipeline functions. In development (running from the TimeSCape_R source dir)
+# they are sourced from R/. When the app is launched from the INSTALLED package via
+# TimeSCape_GUI(), R/ is absent and the functions are taken from the loaded namespace.
+.ts_rfiles <- c("estimate_phaseR.R","run_timescape.R","generate_heatmap.R","plot_gene.R","pathway_circadian.R")
+if (all(file.exists(file.path("R", .ts_rfiles)))) {
+  for (.f in .ts_rfiles) source(file.path("R", .f))
+} else if (requireNamespace("TimeSCapeR", quietly = TRUE)) {
+  .ns <- asNamespace("TimeSCapeR")
+  for (.fn in c("run_timescape","estimate_phaseR","build_tmeta","generate_heatmap",
+                "plot_gene_single",".get_meta",".get_matrix",
+                "pull_genesets","phase_bin_analysis","auc_score_cells",
+                "pathway_cosinor","plot_pathway_single","write_pathway_results",
+                "save_batch_pathway_plots"))
+    if (exists(.fn, envir = .ns, inherits = FALSE))
+      assign(.fn, get(.fn, envir = .ns), envir = environment())
+}
+
+# Allow large .rds uploads through the GUI (default Shiny limit is only 5 MB).
+options(shiny.maxRequestSize = 500 * 1024^2)
 
 # ── UI ───────────────────────────────────────────────────────────────────────
 
@@ -45,6 +60,12 @@ ui <- bslib::page_sidebar(
               buttonLabel = "Browse .rds…", placeholder = "No file selected",
               width = "100%"),
     uiOutput("ui_load_status"),
+    div(style="margin-top:4px;",
+      textInput("out_dir", "Output folder (result CSVs):", value = "", width = "100%"),
+      uiOutput("ui_browse_btn", inline = TRUE),
+      helpText(style="font-size:0.75em; color:#555;",
+               "Per-cell-type result spreadsheets are written here. Plot images use the Save buttons.")
+    ),
     hr(),
 
     # ② DEFINE ZT METADATA
@@ -112,19 +133,66 @@ ui <- bslib::page_sidebar(
   ),
 
   # ── MAIN PANEL ────────────────────────────────────────────────────────────
-  bslib::layout_columns(
-    col_widths = 12,
-    bslib::card(
-      bslib::card_header(
-        class = "d-flex justify-content-between align-items-center",
-        span("Plot"),
-        span(
-          downloadButton("btn_save_png", "💾 PNG",  class = "btn-outline-secondary btn-sm"),
-          downloadButton("btn_save_pdf", "💾 PDF",  class = "btn-outline-secondary btn-sm"),
-          downloadButton("btn_save_svg", "💾 SVG",  class = "btn-outline-secondary btn-sm")
-        )
-      ),
+  bslib::navset_card_tab(
+    id = "main_tabs",
+    full_screen = TRUE,
+    bslib::nav_panel(
+      "Gene / Heatmap",
+      div(class = "d-flex justify-content-end mb-2 gap-1",
+          downloadButton("btn_save_png", "PNG", class = "btn-outline-secondary btn-sm"),
+          downloadButton("btn_save_pdf", "PDF", class = "btn-outline-secondary btn-sm"),
+          downloadButton("btn_save_svg", "SVG", class = "btn-outline-secondary btn-sm")),
       plotOutput("main_plot", height = "560px")
+    ),
+    bslib::nav_panel(
+      "Pathway Rhythm",
+      p(class = "section-header",
+        "⑦ Pathway Circadian Analysis  (confident genes → enrich → AUCell rhythm)"),
+      helpText(style = "font-size:0.78em; color:#555;",
+        "Run Analysis on a cell type first. Offline enrichment (clusterProfiler + msigdbr) ",
+        "bins that cell type's confident circadian genes by acrophase, then AUCell scores each ",
+        "enriched pathway per cell and fits a cosinor — same F-test + correlation as the gene test. ",
+        "Needs: msigdbr, clusterProfiler, AUCell, BiocParallel (openxlsx for the xlsx export)."),
+      fluidRow(
+        column(5, selectInput("pw_collection", "MSigDB collection:",
+                 choices = c(
+                   "C2 | KEGG (legacy)"         = "C2|CP:KEGG_LEGACY",
+                   "C2 | Reactome"              = "C2|CP:REACTOME",
+                   "C2 | WikiPathways"          = "C2|CP:WIKIPATHWAYS",
+                   "C5 | GO Biological Process" = "C5|GO:BP",
+                   "C5 | GO Molecular Function" = "C5|GO:MF",
+                   "C5 | GO Cellular Component" = "C5|GO:CC"),
+                 selected = "C2|CP:KEGG_LEGACY", width = "100%")),
+        column(3, selectInput("pw_species", "Species:",
+                 choices = c("Mouse" = "Mus musculus", "Human" = "Homo sapiens"),
+                 selected = "Mus musculus", width = "100%")),
+        column(2, numericInput("pw_binwidth", "Bin width (h):",
+                 value = 2, min = 1, max = 12, step = 1, width = "100%")),
+        column(2, selectInput("pw_violin_sel", "Overlay:",
+                 choices = c("Violin" = "violin", "Dots" = "dots"),
+                 selected = "violin", width = "100%"))
+      ),
+      fluidRow(
+        column(4, actionButton("btn_pw_run", "▶  Run Enrichment + Scoring",
+                 width = "100%", class = "btn-success btn-sm")),
+        column(8, uiOutput("ui_pw_status"))
+      ),
+      hr(),
+      fluidRow(
+        column(8, selectInput("sel_pathway", "Pathway (confident first):",
+                 choices = NULL, width = "100%")),
+        column(4, br(), actionButton("btn_pw_plot", "Plot Pathway Rhythm",
+                 width = "100%", class = "btn-warning btn-sm"))
+      ),
+      div(class = "d-flex justify-content-end mb-1 gap-1",
+          downloadButton("btn_pw_png",  "PNG",            class = "btn-outline-secondary btn-sm"),
+          downloadButton("btn_pw_pdf",  "PDF",            class = "btn-outline-secondary btn-sm"),
+          downloadButton("btn_pw_xlsx", "Results (xlsx)", class = "btn-outline-secondary btn-sm")),
+      plotOutput("pw_plot", height = "470px"),
+      hr(),
+      p(class = "section-header", "Enriched pathways by ZT phase bin"),
+      div(style = "max-height:260px; overflow-y:auto;",
+          tableOutput("pw_ora_table"))
     )
   )
 )
@@ -149,6 +217,52 @@ server <- function(input, output, session) {
     status_run       = "Not yet run"
   )
 
+  # ── Output folder: keep rv$outdir synced to the text field ──
+  observeEvent(input$out_dir, {
+    if (!is.null(input$out_dir) && nzchar(input$out_dir)) rv$outdir <- input$out_dir
+  })
+
+  # Browse for an output folder. Preferred: an IN-PAGE picker (shinyFiles), which
+  # is reliable in a browser. Fallback: a native OS dialog, which can open behind
+  # the browser window or fail depending on how R was launched.
+  .sf_roots <- function() {
+    r <- c(Home = normalizePath("~", mustWork = FALSE), "Working directory" = getwd())
+    if (.Platform$OS.type == "windows") {
+      drv <- paste0(LETTERS, ":/"); drv <- drv[file.exists(drv)]
+      names(drv) <- sub("/$", "", drv); r <- c(r, drv)
+    } else r <- c(r, Root = "/")
+    r
+  }
+  have_sf <- requireNamespace("shinyFiles", quietly = TRUE)
+  output$ui_browse_btn <- renderUI({
+    if (have_sf)
+      shinyFiles::shinyDirButton("dir_browse", "Browse\u2026", "Select output folder",
+                                 class = "btn-sm btn-outline-secondary")
+    else
+      actionButton("btn_browse_out", "Browse\u2026 (native)",
+                   class = "btn-sm btn-outline-secondary")
+  })
+  if (have_sf) {
+    shinyFiles::shinyDirChoose(input, "dir_browse", roots = .sf_roots(), session = session)
+    observeEvent(input$dir_browse, {
+      p <- tryCatch(shinyFiles::parseDirPath(.sf_roots(), input$dir_browse),
+                    error = function(e) character(0))
+      if (length(p) && nzchar(p)) updateTextInput(session, "out_dir", value = as.character(p))
+    })
+  }
+  observeEvent(input$btn_browse_out, {
+    start <- if (!is.null(input$out_dir) && nzchar(input$out_dir)) input$out_dir else getwd()
+    sel <- tryCatch({
+      if (.Platform$OS.type == "windows")
+        utils::choose.dir(default = start, caption = "Select TimeSCape output folder")
+      else if (requireNamespace("tcltk", quietly = TRUE))
+        tcltk::tk_choose.dir(default = start, caption = "Select TimeSCape output folder")
+      else NA_character_
+    }, error = function(e) NA_character_)
+    if (!is.null(sel) && !is.na(sel) && nzchar(sel))
+      updateTextInput(session, "out_dir", value = sel)
+  })
+
   # ── ① LOAD OBJECT RDS ─────────────────────────────────────────────────────
   output$ui_load_status <- renderUI({ NULL })
 
@@ -168,7 +282,12 @@ server <- function(input, output, session) {
         rv$obj_type  <- obj_type
         rv$meta_data <- .get_meta(obj)
         rv$obj_path  <- input$file_seurat$datapath
-        rv$outdir    <- dirname(input$file_seurat$datapath)
+        # Write result CSVs to a stable, findable folder next to the app
+        # (the uploaded file lives in a temporary Shiny dir, so we do NOT use it).
+        rv$outdir    <- file.path(getwd(), "TimeSCape_output",
+                                  tools::file_path_sans_ext(input$file_seurat$name))
+        dir.create(rv$outdir, showWarnings = FALSE, recursive = TRUE)
+        updateTextInput(session, "out_dir", value = rv$outdir)
 
         ncells    <- ncol(obj)
         ngenes    <- nrow(obj)
@@ -491,6 +610,141 @@ server <- function(input, output, session) {
   })
 
   # ── SAVE FIGURE DOWNLOADS ─────────────────────────────────────────────────
+  # ── ⑦ PATHWAY CIRCADIAN ANALYSIS ───────────────────
+  .pw_parse_coll <- function(x) {
+    parts <- strsplit(x, "|", fixed = TRUE)[[1]]
+    list(collection  = trimws(parts[1]),
+         subcategory = if (length(parts) > 1) trimws(parts[2]) else "")
+  }
+
+  output$ui_pw_status <- renderUI({
+    tags$p(class = "status-info",
+           "Run Analysis on a cell type, then Run Enrichment + Scoring.")
+  })
+
+  observeEvent(input$btn_pw_run, {
+    req(rv$T1, rv$tmeta, rv$current_celltype, rv$obj, rv$meta_data)
+    for (pkg in c("msigdbr", "clusterProfiler", "AUCell", "BiocParallel")) {
+      if (!requireNamespace(pkg, quietly = TRUE)) {
+        output$ui_pw_status <- renderUI(tags$p(class = "status-err",
+          sprintf("✗ Package '%s' not installed. msigdbr/openxlsx from CRAN; clusterProfiler/AUCell/BiocParallel from Bioconductor.", pkg)))
+        return()
+      }
+    }
+    cc <- .pw_parse_coll(input$pw_collection)
+    withProgress(message = "Pathway enrichment + AUCell scoring…", value = 0, {
+      tryCatch({
+        incProgress(0.05, detail = "Pulling gene sets…")
+        genesets <- pull_genesets(collection  = cc$collection,
+                                  subcategory = cc$subcategory,
+                                  species     = input$pw_species)
+
+        incProgress(0.15, detail = "Enriching ZT phase bins…")
+        conf_mask <- rv$T1$pvalue < 0.05 & rv$T1$pvalue_corr < 0.05
+        conf_mask[is.na(conf_mask)] <- FALSE
+        if (sum(conf_mask) < 5)
+          stop("Fewer than 5 confident circadian genes in this cell type — enrichment needs more.")
+        pba <- phase_bin_analysis(rv$T1, conf_mask, genesets,
+                                  bin_width = input$pw_binwidth)
+        if (length(pba$phase_gs) == 0)
+          stop("No pathways passed enrichment in any ZT bin. Try a wider bin width or another collection.")
+
+        incProgress(0.30, detail = sprintf("AUCell scoring %d pathways…",
+                                            length(pba$phase_gs)))
+        auc_mat <- auc_score_cells(rv$obj, pba$phase_gs)
+
+        incProgress(0.35, detail = "Cosinor on pathway activity…")
+        pcos <- pathway_cosinor(auc_mat      = auc_mat,
+                                meta         = rv$meta_data,
+                                celltype_col = input$sel_celltype_col,
+                                zt_col       = input$sel_zt_col,
+                                tmeta        = rv$tmeta,
+                                target_ct    = rv$current_celltype,
+                                period12     = input$chk_period12)
+
+        rv$pw_auc_mat <- auc_mat
+        rv$pw_results <- pcos
+        rv$pw_ora_tab <- if (length(pba$ora_results))
+                           do.call(rbind, pba$ora_results) else NULL
+
+        st     <- pcos$stats
+        conf_p <- st$Pathway[st$pvalue < 0.05 & st$pvalue_corr < 0.05]
+        rest_p <- setdiff(st$Pathway, conf_p)
+        updateSelectInput(session, "sel_pathway", choices = c(conf_p, rest_p))
+
+        output$ui_pw_status <- renderUI(tags$p(class = "status-ok",
+          sprintf("✓ %d pathways scored, %d confident rhythmic (p<0.05 both). Pick one and Plot.",
+                  nrow(st), length(conf_p))))
+      }, error = function(e) {
+        output$ui_pw_status <- renderUI(tags$p(class = "status-err",
+                                               paste("✗", e$message)))
+      })
+    })
+  })
+
+  output$pw_ora_table <- renderTable({
+    req(rv$pw_ora_tab)
+    df   <- rv$pw_ora_tab
+    keep <- intersect(c("Bin","Pathway","pvalue","p_adj","Overlap","RichFactor"),
+                      colnames(df))
+    head(df[, keep, drop = FALSE], 80)
+  }, striped = TRUE, hover = TRUE, digits = 4, width = "100%")
+
+  observeEvent(input$btn_pw_plot, {
+    req(rv$pw_auc_mat, rv$pw_results, input$sel_pathway, rv$current_celltype)
+    tryCatch({
+      p <- plot_pathway_single(auc_mat        = rv$pw_auc_mat,
+                               path_results   = rv$pw_results,
+                               meta           = rv$meta_data,
+                               celltype_col   = input$sel_celltype_col,
+                               zt_col         = input$sel_zt_col,
+                               tmeta          = rv$tmeta,
+                               target_ct      = rv$current_celltype,
+                               target_pathway = input$sel_pathway,
+                               period12       = input$chk_period12,
+                               use_violin     = (input$pw_violin_sel == "violin"))
+      output$pw_plot     <- renderPlot({ print(p) }, bg = "white")
+      rv$pw_current_plot <- p
+    }, error = function(e) {
+      showNotification(paste("Pathway plot error:", e$message),
+                       type = "error", duration = 8)
+    })
+  })
+
+  output$pw_plot <- renderPlot({
+    ggplot2::ggplot() +
+      ggplot2::annotate("text", x = 0.5, y = 0.5,
+                        label = "Run Enrichment + Scoring, pick a pathway, then Plot Pathway Rhythm.",
+                        size = 4.2, colour = "#777777") +
+      ggplot2::theme_void() +
+      ggplot2::theme(plot.background = ggplot2::element_rect(fill = "white", colour = NA))
+  }, bg = "white")
+
+  output$btn_pw_png <- downloadHandler(
+    filename = function() paste0("TimeSCape_pathway_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".png"),
+    content  = function(file) {
+      req(rv$pw_current_plot)
+      ggplot2::ggsave(file, rv$pw_current_plot, width = 10, height = 6.5,
+                      dpi = 300, device = "png", bg = "white")
+    })
+  output$btn_pw_pdf <- downloadHandler(
+    filename = function() paste0("TimeSCape_pathway_", format(Sys.time(), "%Y%m%d_%H%M%S"), ".pdf"),
+    content  = function(file) {
+      req(rv$pw_current_plot)
+      ggplot2::ggsave(file, rv$pw_current_plot, width = 10, height = 6.5,
+                      device = "pdf", bg = "white")
+    })
+  output$btn_pw_xlsx <- downloadHandler(
+    filename = function() paste0("TimeSCape_pathways_",
+                                 gsub("[^A-Za-z0-9]+", "_", rv$current_celltype), ".xlsx"),
+    content  = function(file) {
+      req(rv$pw_results)
+      if (!requireNamespace("openxlsx", quietly = TRUE)) {
+        showNotification("Install openxlsx for xlsx export.", type = "error"); return()
+      }
+      write_pathway_results(rv$pw_results, file, celltype = rv$current_celltype)
+    })
+
   make_download <- function(fmt) {
     downloadHandler(
       filename = function() paste0("TimeSCape_", format(Sys.time(),"%Y%m%d_%H%M%S"), ".", fmt),

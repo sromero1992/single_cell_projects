@@ -20,7 +20,7 @@ save_batch_pathway_plots(
 )
 }
 \arguments{
-\item{auc_mat}{Pathways × cells matrix from \code{auc_score_cells()}.}
+\item{auc_mat}{Pathways x cells matrix from \code{auc_score_cells()}.}
 
 \item{path_results}{List from \code{pathway_cosinor()}.}
 

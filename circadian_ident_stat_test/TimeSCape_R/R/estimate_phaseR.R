@@ -40,7 +40,7 @@ estimate_phaseR <- function(Xg_zts, actual_times, period12, test_type) {
 
   tryCatch({
 
-    # ── 1. Filter empty time points ─────────────────────────────────────────────
+    # -- 1. Filter empty time points ---------------------------------------------
     non_empty    <- vapply(Xg_zts, function(x) !is.null(x) && length(x) > 0, logical(1))
     Xg_zts       <- Xg_zts[non_empty]
     actual_times <- actual_times[non_empty]
@@ -48,7 +48,7 @@ estimate_phaseR <- function(Xg_zts, actual_times, period12, test_type) {
 
     if (nzts < 4) return(init_result())
 
-    # ── 2. Flatten expression vectors ──────────────────────────────────────────
+    # -- 2. Flatten expression vectors ------------------------------------------
     icells    <- vapply(Xg_zts, length, integer(1))
     num_cells <- sum(icells)
 
@@ -79,12 +79,12 @@ estimate_phaseR <- function(Xg_zts, actual_times, period12, test_type) {
     # Guard: if all cells have NaN/NA expression, bail out early
     if (!any(is.finite(R))) return(init_result())
 
-    # ── 3. Null model (flat mean) ───────────────────────────────────────────────
+    # -- 3. Null model (flat mean) -----------------------------------------------
     mean_model <- mean(R, na.rm = TRUE)
     if (!is.finite(mean_model)) return(init_result())
     SSR_null   <- sum((R - mean_model)^2, na.rm = TRUE)
 
-    # ── 4. Cosine fit via Levenberg-Marquardt ──────────────────────────────────
+    # -- 4. Cosine fit via Levenberg-Marquardt ----------------------------------
     period        <- if (period12) 12 else 24
     max_amp_guess <- max_R0 - mean_model
 
@@ -107,17 +107,17 @@ estimate_phaseR <- function(Xg_zts, actual_times, period12, test_type) {
       control = minpack.lm::nls.lm.control(maxiter = 100)
     )
 
-    # ── 5. Extract parameters ──────────────────────────────────────────────────
+    # -- 5. Extract parameters --------------------------------------------------
     cf        <- coef(fit_obj)
     acro_fit  <- cf["acro"]
     amp_fit   <- cf["amp"]
     mesor_fit <- cf["mesor"]
 
-    # SSR via deviance() — reads directly from the nlsLM object without
+    # SSR via deviance() - reads directly from the nlsLM object without
     # calling predict(), saving one large vector allocation per gene.
     SSR_sine  <- deviance(fit_obj)
 
-    # ── 6. Significance test ───────────────────────────────────────────────────
+    # -- 6. Significance test ---------------------------------------------------
     if (test_type == "Ftest") {
       d1 <- 2L
       d2 <- num_cells - 3L
@@ -125,7 +125,7 @@ estimate_phaseR <- function(Xg_zts, actual_times, period12, test_type) {
         F_stat <- ((SSR_null - SSR_sine) / d1) / (SSR_sine / d2)
         1 - stats::pf(F_stat, d1, d2)
       } else if (d2 > 0L && is.finite(SSR_sine) && SSR_sine == 0 && SSR_null == 0) {
-        # Perfectly flat gene — no circadian rhythm; return p=1
+        # Perfectly flat gene - no circadian rhythm; return p=1
         1
       } else {
         NA_real_
@@ -143,7 +143,7 @@ estimate_phaseR <- function(Xg_zts, actual_times, period12, test_type) {
       p_value <- NA_real_
     }
 
-    # ── Canonical form: positive amplitude ────────────────────────────────────
+    # -- Canonical form: positive amplitude ------------------------------------
     # If NLS converges with amp < 0 the trough is at acro_fit and the true
     # peak is half a period away. Flip both for the positive-amplitude convention.
     if (is.finite(amp_fit) && amp_fit < 0) {
@@ -152,7 +152,7 @@ estimate_phaseR <- function(Xg_zts, actual_times, period12, test_type) {
     }
     acro_fit <- acro_fit %% period   # robust wrap into [0, period)
 
-    # ── 7. Macro-level Pearson correlation (per-ZT means vs fitted cosine) ─────
+    # -- 7. Macro-level Pearson correlation (per-ZT means vs fitted cosine) -----
     fval      <- amp_fit * cos(2 * pi * (actual_times - acro_fit) / period) + mesor_fit
     cor_test  <- stats::cor.test(R0, fval, method = "pearson")
 
@@ -223,7 +223,7 @@ diagnose_phaseR <- function(
   gene_names <- rownames(X_ct)
   n_test     <- min(n, nrow(X_ct))
 
-  cat(sprintf("Diagnosing estimate_phaseR for '%s' — first %d genes\n",
+  cat(sprintf("Diagnosing estimate_phaseR for '%s' - first %d genes\n",
               target_ct, n_test))
   cat(sprintf("  Cells: %d | ZT points: %d\n", sum(ct_mask), length(zt_present)))
 
@@ -239,7 +239,7 @@ diagnose_phaseR <- function(
     fit <- tryCatch(
       estimate_phaseR(Xg_zts, zt_present, period12, "Ftest"),
       error = function(e) {
-        cat(sprintf("  Gene %d (%s): ERROR — %s\n", i, gene_names[i], e$message))
+        cat(sprintf("  Gene %d (%s): ERROR - %s\n", i, gene_names[i], e$message))
         NULL
       }
     )
@@ -268,7 +268,7 @@ diagnose_phaseR <- function(
   })
 
   fit_top <- tryCatch({
-    # Run directly without the outer tryCatch — shows real error
+    # Run directly without the outer tryCatch - shows real error
     non_empty    <- vapply(Xg_top, function(x) !is.null(x) && length(x) > 0, logical(1))
     Xg_sub       <- Xg_top[non_empty]
     times_sub    <- zt_present[non_empty]

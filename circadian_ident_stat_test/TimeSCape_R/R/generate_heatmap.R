@@ -1,11 +1,11 @@
 # ============================================================================
-# TimeSCape v0.2 — Heatmap Generation
+# TimeSCape v0.2 - Heatmap Generation
 # ============================================================================
 
 #' Generate Circadian Heatmap from Analysis Results
 #'
 #' Reads CSVs written by run_timescape(), filters/sorts genes, and renders a
-#' blue-white-red z-score heatmap (genes × ZT time points) equivalent to the
+#' blue-white-red z-score heatmap (genes x ZT time points) equivalent to the
 #' MATLAB generateHeatmap_circ_simple().
 #'
 #' @param celltype    Sanitised cell type name (directory + file-name prefix).
@@ -43,19 +43,19 @@ generate_heatmap <- function(
   D    <- read.csv(f_stats, stringsAsFactors = FALSE)
   Dzts <- read.csv(f_zts,   stringsAsFactors = FALSE)
 
-  # ── Sort by acrophase then amplitude ──────────────────────────────────────
+  # -- Sort by acrophase then amplitude --------------------------------------
   ord  <- order(D$Acrophase_24, -D$Abs_Amp)
   D    <- D[ord, ]
   Dzts <- Dzts[ord, ]
 
-  # ── Filter to confident genes ──────────────────────────────────────────────
+  # -- Filter to confident genes ----------------------------------------------
   if (strict) {
     keep <- (D$pvalue < 0.05) & (D$pvalue_corr < 0.05)
     D    <- D[keep, ]
     Dzts <- Dzts[keep, ]
   }
 
-  # ── Correct negative amplitudes ───────────────────────────────────────────
+  # -- Correct negative amplitudes -------------------------------------------
   neg <- D$Amp < 0
   D$Amp[neg]          <- -D$Amp[neg]
   D$Acrophase_24[neg] <- (D$Acrophase_24[neg] + 12) %% 24
@@ -64,7 +64,7 @@ generate_heatmap <- function(
   D    <- D[ord2, ]
   Dzts <- Dzts[ord2, ]
 
-  # ── Restrict to classical circadian genes ────────────────────────────────
+  # -- Restrict to classical circadian genes --------------------------------
   if (circ) {
     circ_pats <- paste0("(?i)(arnt|bhlh|clock|cry|dbp|tef|hlf|raf|erk|mek|",
                         "ras|mtor|map|ral|akt|hif|kras|myc|nfkb|per|wnt|",
@@ -75,23 +75,23 @@ generate_heatmap <- function(
   }
 
   if (nrow(D) <= 1) {
-    message("Too few genes after filtering (", nrow(D), ") – skipping heatmap.")
+    message("Too few genes after filtering (", nrow(D), ") - skipping heatmap.")
     return(invisible(NULL))
   }
 
-  # ── Build expression matrix: rows = genes, cols = ZT labels ──────────────
+  # -- Build expression matrix: rows = genes, cols = ZT labels --------------
   zt_cols    <- setdiff(colnames(Dzts), "Genes")   # e.g. "ZT00","ZT03",...
-  mat        <- as.matrix(Dzts[, zt_cols])          # genes × ZT
+  mat        <- as.matrix(Dzts[, zt_cols])          # genes x ZT
   rownames(mat) <- D$Genes
 
   # Z-score each gene across ZT time points (row-wise)
   mat_z <- t(scale(t(mat)))
   mat_z[is.nan(mat_z)] <- 0
 
-  # ── Colour palette: blue → white → red ───────────────────────────────────
+  # -- Colour palette: blue -> white -> red -----------------------------------
   cmap <- grDevices::colorRampPalette(c("#2166AC","white","#B2182B"))(256)
 
-  # ── Row annotation: acrophase bar ────────────────────────────────────────
+  # -- Row annotation: acrophase bar ----------------------------------------
   row_ann <- data.frame(
     Acrophase = D$Acrophase_24,
     row.names = D$Genes
@@ -100,11 +100,11 @@ generate_heatmap <- function(
     Acrophase = grDevices::colorRampPalette(c("#3a1f72","#e05c2f"))(50)
   )
 
-  # ── pheatmap arguments ────────────────────────────────────────────────────
+  # -- pheatmap arguments ----------------------------------------------------
   fontsize_row <- if (nrow(mat_z) <= 60) max(6, min(9, floor(280/nrow(mat_z)))) else 0
   show_rownames <- nrow(mat_z) <= 60
 
-  title_str <- sprintf("%s  –  %d genes  (z-score, sorted by acrophase)",
+  title_str <- sprintf("%s  -  %d genes  (z-score, sorted by acrophase)",
                        celltype, nrow(mat_z))
 
   ph_args <- list(
@@ -123,7 +123,7 @@ generate_heatmap <- function(
     silent           = TRUE            # suppress console output
   )
 
-  # ── Save PNG to outdir ────────────────────────────────────────────────────
+  # -- Save PNG to outdir ----------------------------------------------------
   sfx  <- if (nchar(custom_name) > 0) paste0("_", custom_name) else ""
   sfx2 <- if (circ) "_core_circ" else ""
   sfx3 <- if (strict) "_strict" else "_all"
@@ -136,9 +136,9 @@ generate_heatmap <- function(
          height   = max(4, min(18, nrow(mat_z) * 0.14)))))
 
   write.csv(D, out_csv, row.names=FALSE)
-  message("Heatmap saved → ", out_png)
+  message("Heatmap saved -> ", out_png)
 
-  # ── Return object for inline Shiny rendering ──────────────────────────────
+  # -- Return object for inline Shiny rendering ------------------------------
   if (return_obj) {
     ph_args[["silent"]] <- FALSE
     ph_out <- do.call(pheatmap::pheatmap, ph_args)
@@ -215,7 +215,7 @@ load_stage_results <- function(out_dir,
 
   results_list <- list()
 
-  # ── Strategy 1: use run_log to recover original cell type names ──────────────
+  # -- Strategy 1: use run_log to recover original cell type names --------------
   log_files <- list.files(out_dir, pattern = "^run_log_.*\\.csv$",
                           full.names = TRUE)
 
@@ -246,7 +246,7 @@ load_stage_results <- function(out_dir,
     }
 
   } else {
-    # ── Strategy 2: no run_log — scan subdirectories directly ─────────────────
+    # -- Strategy 2: no run_log - scan subdirectories directly -----------------
     message("  load_stage_results: run_log not found; scanning subdirectories.")
 
     ct_dirs <- list.dirs(out_dir, recursive = FALSE, full.names = FALSE)
@@ -278,7 +278,7 @@ load_stage_results <- function(out_dir,
 
 
 # ============================================================================
-#' Plot Gene Acrophase — Polar Chart (All Cell Types × Stage)
+#' Plot Gene Acrophase - Polar Chart (All Cell Types x Stage)
 #'
 #' Takes accumulated gene-level cosinor results from all cell types in one
 #' cancer stage and renders a polar / circular plot showing where in the 24-hr
@@ -321,13 +321,13 @@ plot_clock_acrophase <- function(
   cell_group_rules = NULL
 ) {
 
-  # ── 0. Packages ──────────────────────────────────────────────────────────────
+  # -- 0. Packages --------------------------------------------------------------
   for (pkg in c("ggplot2", "dplyr")) {
     if (!requireNamespace(pkg, quietly = TRUE))
       stop(sprintf("Install %s:  install.packages('%s')", pkg, pkg))
   }
 
-  # ── 1. Resolve gene list ──────────────────────────────────────────────────────
+  # -- 1. Resolve gene list ------------------------------------------------------
   default_clock_genes <- c("Clock", "Arntl", "Npas2",
                             "Per1",  "Per2",
                             "Cry1",  "Cry2",
@@ -338,10 +338,10 @@ plot_clock_acrophase <- function(
 
   plot_title_genes <- if (is.null(gene_list)) "Core Clock Gene" else "Gene"
 
-  # ── 2. Resolve cell group rules ───────────────────────────────────────────────
+  # -- 2. Resolve cell group rules -----------------------------------------------
   default_cell_groups <- list(
     "Adaptive Immune"       = c("CD8+ T cells", "CD4+ T cells", "T-Reg cells",
-                                 "NK cells", "B cells", "γδ T cells", "DN T cells"),
+                                 "NK cells", "B cells", "gammadelta T cells", "DN T cells"),
     "Innate Immune"         = c("M0 macrophages", "M1 macrophages", "M2 macrophages",
                                  "Mast cells", "Neutrophils", "Monocytes", "pDCs", "DCs"),
     "Tumor"                 = c("Tumor cells"),
@@ -359,7 +359,7 @@ plot_clock_acrophase <- function(
 
   group_labels <- names(group_rules)
 
-  # ── 3. Combine all cell-type T1 tables ───────────────────────────────────────
+  # -- 3. Combine all cell-type T1 tables ---------------------------------------
   if (length(results_list) == 0) {
     message("plot_clock_acrophase: results_list is empty -- skipping.")
     return(invisible(NULL))
@@ -379,7 +379,7 @@ plot_clock_acrophase <- function(
     return(invisible(NULL))
   }
 
-  # ── 4. Filter to target genes ─────────────────────────────────────────────────
+  # -- 4. Filter to target genes -------------------------------------------------
   genes_present <- intersect(combined_df$Genes, target_genes)
   if (length(genes_present) == 0) {
     message("plot_clock_acrophase: none of the requested genes found in results -- skipping.")
@@ -389,7 +389,7 @@ plot_clock_acrophase <- function(
 
   df_clock <- dplyr::filter(combined_df, Genes %in% genes_present)
 
-  # ── 5. Confidence filter ──────────────────────────────────────────────────────
+  # -- 5. Confidence filter ------------------------------------------------------
   if (strict) {
     df_clock <- dplyr::filter(df_clock, pvalue < 0.05, pvalue_corr < 0.05)
   }
@@ -402,7 +402,7 @@ plot_clock_acrophase <- function(
     return(invisible(NULL))
   }
 
-  # ── 6. Classify cell types into groups ───────────────────────────────────────
+  # -- 6. Classify cell types into groups ---------------------------------------
   classify_group <- function(ct) {
     for (grp in group_labels) {
       if (ct %in% group_rules[[grp]]) return(grp)
@@ -421,7 +421,7 @@ plot_clock_acrophase <- function(
     df_clock$Genes, levels = sort(unique(df_clock$Genes))
   ))
 
-  # ── 7. Colours — one per gene ─────────────────────────────────────────────────
+  # -- 7. Colours - one per gene -------------------------------------------------
   gene_order   <- sort(unique(df_clock$Genes))
   n_genes      <- length(gene_order)
 
@@ -432,7 +432,7 @@ plot_clock_acrophase <- function(
 
   gene_colors <- stats::setNames(base_palette[seq_len(n_genes)], gene_order)
 
-  # ── 8. Shapes — one per group, auto-assigned from a fixed pool ───────────────
+  # -- 8. Shapes - one per group, auto-assigned from a fixed pool ---------------
   shape_pool  <- c(16, 17, 15, 18, 4, 8, 10, 11, 12, 13, 14)
   all_groups  <- c(group_labels, "Other")
   # Only keep groups that actually appear in the data
@@ -445,7 +445,7 @@ plot_clock_acrophase <- function(
   max_radius <- max(df_clock$Base_Radius) + 1.0
   all_breaks <- sort(unique(df_clock$Base_Radius))
 
-  # ── 9. Build plot ─────────────────────────────────────────────────────────────
+  # -- 9. Build plot -------------------------------------------------------------
   p <- ggplot2::ggplot(df_clock,
          ggplot2::aes(x     = Acrophase_24,
                       y     = Base_Radius,
@@ -475,10 +475,10 @@ plot_clock_acrophase <- function(
     ggplot2::scale_shape_manual(values = group_shapes,  name = "Cell Group") +
 
     ggplot2::labs(
-      title    = sprintf("%s Acrophase — %s stage",
+      title    = sprintf("%s Acrophase - %s stage",
                          plot_title_genes, tools::toTitleCase(stage)),
       subtitle = sprintf(
-        "%d gene × cell-type combinations  |  n genes: %d  |  confident only: %s",
+        "%d gene x cell-type combinations  |  n genes: %d  |  confident only: %s",
         nrow(df_clock), n_genes, if (strict) "yes" else "no"
       ),
       x = "Zeitgeber Time (hrs)",
@@ -502,7 +502,7 @@ plot_clock_acrophase <- function(
       legend.text        = ggplot2::element_text(size = 10)
     )
 
-  # ── 10. Save ──────────────────────────────────────────────────────────────────
+  # -- 10. Save ------------------------------------------------------------------
   if (!dir.exists(dirname(outfile)))
     dir.create(dirname(outfile), recursive = TRUE)
 
