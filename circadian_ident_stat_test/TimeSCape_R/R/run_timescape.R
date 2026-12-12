@@ -174,6 +174,27 @@
 .get_seurat_matrix <- function(seurat_obj, use_normalized = FALSE)
   .get_matrix(seurat_obj, use_normalized)
 
+# Coerce a DENSE base/Matrix input to sparse only when it is mostly zeros.
+# A genuinely dense (imputed) matrix is left as-is, because sparse storage of a
+# near-dense matrix is LARGER (values + indices + pointers); for those, use
+# n_workers = 1. Sparse inputs (dgCMatrix) skip this entirely. Density is
+# estimated on a column sample to avoid a full dense logical copy.
+.maybe_sparsify <- function(mat, max_density = 0.5, sample_cols = 2000L) {
+  if (is.matrix(mat) || inherits(mat, "denseMatrix")) {
+    nc  <- ncol(mat)
+    cs  <- if (nc > sample_cols) sort(sample.int(nc, sample_cols)) else seq_len(nc)
+    sub <- as.matrix(mat[, cs, drop = FALSE])
+    dens <- sum(sub != 0) / (as.double(nrow(sub)) * ncol(sub))
+    if (dens < max_density) {
+      message(sprintf("  Dense input (~%.0f%% non-zero) -> coercing to sparse CsparseMatrix", 100 * dens))
+      mat <- Matrix::Matrix(mat, sparse = TRUE)
+    } else {
+      message(sprintf("  Dense input (~%.0f%% non-zero) -> keeping dense; use n_workers = 1 for best memory", 100 * dens))
+    }
+  }
+  mat
+}
+
 
 #' Build tmeta from a Seurat or SingleCellExperiment object
 #'
@@ -422,12 +443,12 @@ run_timescape <- function(
   # Densification happens only per gene-block inside .timescape_fit_block().
   use_prebuilt_norm <- (norm_str == "logcounts")
   if (use_prebuilt_norm) {
-    X_global          <- .get_matrix(obj, use_normalized = TRUE)   # sparse
+    X_global          <- .maybe_sparsify(.get_matrix(obj, use_normalized = TRUE))   # sparse (dense->sparse if worthwhile)
     gene_names_global <- rownames(X_global)
     message(sprintf("  Global matrix (log-norm): %d genes x %d cells",
                     nrow(X_global), ncol(X_global)))
   } else {
-    X_global_raw      <- .get_matrix(obj, use_normalized = FALSE)  # sparse
+    X_global_raw      <- .maybe_sparsify(.get_matrix(obj, use_normalized = FALSE))  # sparse (dense->sparse if worthwhile)
     gene_names_global <- rownames(X_global_raw)
     message(sprintf("  Global matrix (raw counts): %d genes x %d cells",
                     nrow(X_global_raw), ncol(X_global_raw)))
@@ -570,14 +591,21 @@ run_timescape <- function(
           norm_fac = norm_fac   # NULL for logcounts/none; vector for lib_size
         )
       } else {
-        # -- Parallel: send sparse slice + norm_fac vector to workers ---------
+        # -- Parallel: PARTITION the slice across workers ---------------------
+        # Pre-slice X_ct into per-block submatrices and iterate over THOSE so
+        # each worker receives only its own gene rows, not a full copy of the
+        # slice. Cross-platform (PSOCK/multisession incl. Windows): total worker
+        # memory stays ~one slice-worth regardless of n_workers, instead of
+        # growing linearly (one full copy per worker).
         # .timescape_fit_block is top-level so its closure captures only
         # estimate_phaseR - not the Seurat object or global expression matrix.
-        # norm_fac (lib_size path) replaces sending a pre-normalised dense copy.
+        X_blocks <- lapply(gene_blocks, function(ix) X_ct[ix, , drop = FALSE])
+        rm(X_ct); gc(verbose = FALSE)   # main no longer holds the full slice
         results_blocks <- future.apply::future_lapply(
-          gene_blocks,
-          FUN      = .timescape_fit_block,
-          X_sp     = X_ct,
+          X_blocks,
+          FUN = function(Xb, zt_v, zts, nz, p12, norm_fac)
+            .timescape_fit_block(seq_len(nrow(Xb)), X_sp = Xb, zt_v = zt_v,
+                                 zts = zts, nz = nz, p12 = p12, norm_fac = norm_fac),
           zt_v     = zt_num_ct,
           zts      = zt_present,
           nz       = nzts,
@@ -590,10 +618,12 @@ run_timescape <- function(
           future.packages = c("Matrix", "minpack.lm"),
           future.seed = TRUE
         )
+        rm(X_blocks)
       }
 
       # -- Free the per-cell-type matrix - no longer needed ------------------
-      rm(X_ct); gc(verbose = FALSE)
+      if (exists("X_ct")) rm(X_ct)
+      gc(verbose = FALSE)
 
       # -- Flatten blocks ----------------------------------------------------
       amp_v  <- unlist(lapply(results_blocks, `[[`, "amp"))
