@@ -87,6 +87,16 @@
 }
 
 
+# Top-level wrapper so parallel workers receive ONLY the per-block submatrix,
+# never run_timescape()'s environment. An *inline* closure here would capture
+# that frame (X_blocks, the SCE, the global matrix) and future would serialise
+# it to every worker - a large, silent per-worker memory blow-up.
+.timescape_fit_block_mat <- function(Xb, zt_v, zts, nz, p12, norm_fac = NULL) {
+  .timescape_fit_block(seq_len(nrow(Xb)), X_sp = Xb, zt_v = zt_v,
+                       zts = zts, nz = nz, p12 = p12, norm_fac = norm_fac)
+}
+
+
 #' Extract metadata from a Seurat or SingleCellExperiment object
 #'
 #' @param obj  A Seurat or SingleCellExperiment object.
@@ -597,23 +607,22 @@ run_timescape <- function(
         # slice. Cross-platform (PSOCK/multisession incl. Windows): total worker
         # memory stays ~one slice-worth regardless of n_workers, instead of
         # growing linearly (one full copy per worker).
-        # .timescape_fit_block is top-level so its closure captures only
-        # estimate_phaseR - not the Seurat object or global expression matrix.
+        # FUN is the TOP-LEVEL .timescape_fit_block_mat, so workers receive only
+        # their submatrix chunk + small vectors - never this function's frame.
         X_blocks <- lapply(gene_blocks, function(ix) X_ct[ix, , drop = FALSE])
         rm(X_ct); gc(verbose = FALSE)   # main no longer holds the full slice
         results_blocks <- future.apply::future_lapply(
           X_blocks,
-          FUN = function(Xb, zt_v, zts, nz, p12, norm_fac)
-            .timescape_fit_block(seq_len(nrow(Xb)), X_sp = Xb, zt_v = zt_v,
-                                 zts = zts, nz = nz, p12 = p12, norm_fac = norm_fac),
+          FUN = .timescape_fit_block_mat,
           zt_v     = zt_num_ct,
           zts      = zt_present,
           nz       = nzts,
           p12      = period12,
           norm_fac = norm_fac,
           future.globals = list(
-            .timescape_fit_block = .timescape_fit_block,
-            estimate_phaseR      = estimate_phaseR
+            .timescape_fit_block_mat = .timescape_fit_block_mat,
+            .timescape_fit_block     = .timescape_fit_block,
+            estimate_phaseR          = estimate_phaseR
           ),
           future.packages = c("Matrix", "minpack.lm"),
           future.seed = TRUE

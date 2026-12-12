@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+# =============================================================================
+# 13_effect_size_filter.py — add an effect-size gate on top of TimeSCape's
+# dual-criterion calls, WITHOUT touching the original F-test / correlation calls.
+#
+# Motivation: at high cell number the F-test calls biologically negligible
+# oscillations (SMC: 99.7% of genes). The inflated calls are dominated by
+# low-expression, low-amplitude genes. Relative amplitude |Amp|/Mesor is
+# degenerate here (Mesor -> 0 makes it blow up), so we gate on TWO absolute
+# floors instead: an expression floor (Mesor) AND an amplitude floor (|Amp|,
+# in log1p units). Reports raw vs gated counts per cell type and writes a
+# flagged copy of the calls.
+#   python3 13_effect_size_filter.py
+# =============================================================================
+import os, csv, math, re
+from collections import defaultdict
+
+R="results"; LN2=math.log(2)
+A_MIN=0.10   # |Amp| floor (log1p units; ~1.22x peak-to-trough)
+M_MIN=0.10   # Mesor (baseline expression) floor, log1p units
+GRID_A=[0.05,0.10,0.20]; GRID_M=[0.0,0.10,0.25]
+
+def num(x):
+    try: return float(x)
+    except: return float("nan")
+
+for ds in ("aorta_tempo","drosophila_braun"):
+    cf=f"{R}/{ds}/timescape/{ds}_confident_calls.csv"
+    if not os.path.exists(cf):
+        print(f"[skip] {ds}: no confident_calls"); continue
+    rows=list(csv.DictReader(open(cf,newline='')))
+    # add effect-size columns + default gate flag
+    out=f"{R}/{ds}/timescape/{ds}_confident_calls_effectsize.csv"
+    fld=rows[0].keys() if rows else []
+    extra=["log1p_peaktrough","log2_FC_approx","passes_effect_gate"]
+    with open(out,"w",newline='') as fo:
+        w=csv.DictWriter(fo,fieldnames=list(fld)+extra); w.writeheader()
+        for r in rows:
+            a=abs(num(r.get("Amp","nan"))); m=num(r.get("Mesor","nan"))
+            r["log1p_peaktrough"]=round(2*a,4)
+            r["log2_FC_approx"]=round(2*a/LN2,4)
+            r["passes_effect_gate"]=int(a>=A_MIN and m>=M_MIN)
+            w.writerow(r)
+    # per-cell-type raw vs gated counts (default gate)
+    by=defaultdict(lambda:[0,0])
+    for r in rows:
+        a=abs(num(r.get("Amp","nan"))); m=num(r.get("Mesor","nan"))
+        ct=r.get("CellType","")
+        by[ct][0]+=1
+        if a>=A_MIN and m>=M_MIN: by[ct][1]+=1
+    print(f"\n==== {ds}  (gate: |Amp|>= {A_MIN}, Mesor>= {M_MIN}) ====")
+    print(f"{'CellType':16} {'raw':>7} {'gated':>7} {'kept%':>6}")
+    tr=tg=0
+    for ct in sorted(by):
+        raw,g=by[ct]; tr+=raw; tg+=g
+        print(f"{ct[:16]:16} {raw:>7} {g:>7} {100*g/raw if raw else 0:>5.1f}")
+    print(f"{'TOTAL':16} {tr:>7} {tg:>7} {100*tg/tr if tr else 0:>5.1f}")
+    # sensitivity grid on the worst offender for context
+    worst=max(by, key=lambda c: by[c][0])
+    rws=[r for r in rows if r.get("CellType")==worst]
+    print(f"  grid on {worst} (raw {len(rws)}):")
+    print("        Mesor>= "+"  ".join(f"{mm:>5}" for mm in GRID_M))
+    for aa in GRID_A:
+        line=f"  |Amp|>={aa:<4}"
+        for mm in GRID_M:
+            k=sum(1 for r in rws if abs(num(r.get('Amp','nan')))>=aa and num(r.get('Mesor','nan'))>=mm)
+            line+=f"  {k:>5}"
+        print(line)
+    print(f"  wrote {out}")

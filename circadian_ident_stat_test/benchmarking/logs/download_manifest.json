@@ -1,0 +1,34 @@
+{
+  "drosophila_braun": {
+    "id": "drosophila_braun",
+    "gse": "GSE157504",
+    "kind": "sc",
+    "status": "CHECK",
+    "path": "C:/Users/selim/Escritorio/claude_coworks/timeScape_methods_paper/codes/benchmarking/data/raw/drosophila_braun",
+    "when": "2026-09-17 21:34:12.031048"
+  },
+  "scn_wen": {
+    "id": "scn_wen",
+    "gse": "GSE117295",
+    "kind": "sc",
+    "status": "CHECK",
+    "path": "C:/Users/selim/Escritorio/claude_coworks/timeScape_methods_paper/codes/benchmarking/data/raw/scn_wen",
+    "when": "2026-09-17 21:34:12.033105"
+  },
+  "liver_multiome_tamu": {
+    "id": "liver_multiome_tamu",
+    "gse": "GSE288579",
+    "kind": "sc",
+    "status": "VERIFIED",
+    "path": "C:/Users/selim/Escritorio/claude_coworks/timeScape_methods_paper/codes/benchmarking/data/raw/liver_multiome_tamu",
+    "when": "2026-09-17 21:34:12.034398"
+  },
+  "scn_bulk": {
+    "id": "scn_bulk",
+    "gse": "GSE157077",
+    "kind": "bulk",
+    "status": "CHECK",
+    "path": "C:/Users/selim/Escritorio/claude_coworks/timeScape_methods_paper/codes/benchmarking/data/raw/scn_bulk",
+    "when": "2026-09-17 21:34:15.375199"
+  }
+}
